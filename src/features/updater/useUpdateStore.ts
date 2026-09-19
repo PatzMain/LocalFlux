@@ -218,3 +218,20 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     }, 1000);
   },
 }));
+
+if (typeof window !== 'undefined') {
+  const refreshInstallStatus = () => {
+    try {
+      const currentCanInstall = canInstallPackages();
+      if (useUpdateStore.getState().canInstall !== currentCanInstall) {
+        useUpdateStore.setState({ canInstall: currentCanInstall });
+      }
+    } catch {}
+  };
+  window.addEventListener('focus', refreshInstallStatus);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshInstallStatus();
+    });
+  }
+}

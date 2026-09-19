@@ -9,6 +9,7 @@ import {
   formatReleaseBody,
   checkCommitPushed,
   getOrCreateRelease,
+  uploadAssetWithTelemetry,
 } from '../../../scripts/publish-release.mjs';
 
 describe('GitHub Release Publisher', () => {
@@ -137,6 +138,54 @@ describe('GitHub Release Publisher', () => {
 
       const release = await getOrCreateRelease('PatzMain', 'LocalFlux', '0.1.0', 'body text', 'token-xyz');
       expect(release.id).toBe(101);
+    });
+  });
+
+  describe('uploadAssetWithTelemetry', () => {
+    it('successfully uploads an asset using streaming fetch and authorization header', async () => {
+      const dummyApk = path.join(tempDir, 'LocalFlux-v0.1.0.apk');
+      fs.writeFileSync(dummyApk, 'APK-STREAM-PAYLOAD-BYTES');
+      const stat = fs.statSync(dummyApk);
+
+      const mockAsset = {
+        fileName: 'LocalFlux-v0.1.0.apk',
+        fullPath: dummyApk,
+        hash: 'dummyhash',
+        sizeBytes: stat.size,
+        sizeMb: '0.01',
+      };
+
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init: any) => {
+        if (init?.body) {
+          for await (const _chunk of init.body) {
+            // Drain stream so underlying file handle closes cleanly
+          }
+        }
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ id: 555, name: 'LocalFlux-v0.1.0.apk', state: 'uploaded' }),
+        };
+      });
+
+      const res = await uploadAssetWithTelemetry(
+        'https://uploads.github.com/repos/PatzMain/LocalFlux/releases/1/assets{?name,label}',
+        1,
+        mockAsset,
+        'ghp_mock_token'
+      );
+
+      expect(res.id).toBe(555);
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://uploads.github.com/repos/PatzMain/LocalFlux/releases/1/assets?name=LocalFlux-v0.1.0.apk',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer ghp_mock_token',
+            'Content-Type': 'application/vnd.android.package-archive',
+          }),
+        })
+      );
     });
   });
 });

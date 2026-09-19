@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
+import packageInfo from '../../../package.json';
 import { UpdateInfo, ApkDownloadProgress } from './types';
 
 const SNOOZE_STORAGE_KEY = 'localflux_update_snooze_until';
 const GITHUB_TOKEN_STORAGE_KEY = 'localflux_github_pat';
 const DEFAULT_OWNER = 'PatzMain';
 const DEFAULT_REPO = 'LocalFlux';
-export const CURRENT_APP_VERSION = '0.1.0';
+export const CURRENT_APP_VERSION: string = packageInfo.version;
 
 export function isNewerVersion(remoteTagOrVersion: string, currentVersion: string): boolean {
   const clean = (v: string) => v.trim().replace(/^[vV]/, '').split('-')[0];
@@ -132,14 +133,22 @@ export async function checkForUpdate(
     const remoteTag = rel.tag_name || '';
     if (isNewerVersion(remoteTag, currentVersion)) {
       const assets = rel.assets || [];
-      const apkAsset = assets.find((a: any) => typeof a.name === 'string' && a.name.endsWith('.apk'));
+      const cleanVer = remoteTag.replace(/^[vV]/, '');
+      const apkAsset =
+        assets.find(
+          (a: any) =>
+            typeof a.name === 'string' &&
+            a.name.endsWith('.apk') &&
+            (a.name.includes(remoteTag) || a.name.includes(cleanVer))
+        ) ||
+        assets.find((a: any) => typeof a.name === 'string' && a.name.endsWith('.apk'));
 
       if (apkAsset) {
         // For private repos using a token, use the asset API endpoint
         const downloadUrl = effectiveToken ? apkAsset.url : apkAsset.browser_download_url;
 
         return {
-          version: remoteTag.replace(/^[vV]/, ''),
+          version: cleanVer,
           tagName: remoteTag,
           releaseNotes: rel.body || '',
           downloadUrl,
@@ -166,6 +175,18 @@ export function openInstallPermissionSettings(): void {
     window.SafBridge.openInstallPermissionSettings();
   }
 }
+
+export function cancelDownloadApk(): void {
+  if (window.SafBridge && typeof window.SafBridge.cancelDownload === 'function') {
+    try {
+      window.SafBridge.cancelDownload();
+    } catch (e) {
+      console.error('Failed to cancel download via SafBridge:', e);
+    }
+  }
+}
+
+let activeSimTimer: any = null;
 
 export function downloadApk(
   downloadUrl: string,
@@ -201,11 +222,16 @@ export function downloadApk(
   } else {
     // Desktop or test environment fallback: simulate download or use Tauri invoke
     console.log('[UpdateService] SafBridge unavailable, using desktop fallback simulation.');
-    simulateDesktopDownload(downloadUrl, fileName, onProgress);
+    simulateDesktopDownload(fileName, onProgress);
   }
 
   return () => {
     active = false;
+    cancelDownloadApk();
+    if (activeSimTimer) {
+      clearInterval(activeSimTimer);
+      activeSimTimer = null;
+    }
     window.removeEventListener('localflux-apk-download-progress', handleCustomEvent);
     if (window.onApkDownloadProgress) {
       window.onApkDownloadProgress = undefined;
@@ -227,15 +253,19 @@ export async function installApk(filePath: string): Promise<boolean> {
 }
 
 function simulateDesktopDownload(
-  _downloadUrl: string,
   fileName: string,
   onProgress?: (progress: ApkDownloadProgress) => void
 ) {
+  if (activeSimTimer) {
+    clearInterval(activeSimTimer);
+    activeSimTimer = null;
+  }
+
   const total = 18 * 1024 * 1024;
   let current = 0;
   const step = 2 * 1024 * 1024;
 
-  const timer = setInterval(() => {
+  activeSimTimer = setInterval(() => {
     current = Math.min(total, current + step);
     const percent = Math.round((current / total) * 100);
     const finished = current >= total;
@@ -252,7 +282,8 @@ function simulateDesktopDownload(
     }
 
     if (finished) {
-      clearInterval(timer);
+      clearInterval(activeSimTimer);
+      activeSimTimer = null;
     }
   }, 200);
 }

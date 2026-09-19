@@ -338,6 +338,8 @@ export async function publishRelease(options = {}) {
             'Authorization': `Bearer ${token}`
           }
         });
+        // Brief pause after deletion to prevent GitHub race condition
+        await new Promise(r => setTimeout(r, 500));
       }
     }
     await uploadAssetWithTelemetry(uploadUrl, release.id, asset, token);

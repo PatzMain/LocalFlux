@@ -29,6 +29,12 @@ describe('Version Bumper (Unified Versioning Sync)', () => {
       expect(calculateNextVersion('0.1.0', '1.0.0-beta.1')).toBe('1.0.0-beta.1');
     });
 
+    it('accepts flags with leading dashes', () => {
+      expect(calculateNextVersion('0.1.0', '--patch')).toBe('0.1.1');
+      expect(calculateNextVersion('0.1.0', '--minor')).toBe('0.2.0');
+      expect(calculateNextVersion('0.1.0', '--major')).toBe('1.0.0');
+    });
+
     it('throws on invalid version format', () => {
       expect(() => calculateNextVersion('invalid', 'patch')).toThrow();
       expect(() => calculateNextVersion('1.0.0', 'invalid-type')).toThrow();

@@ -17,7 +17,7 @@ export function calculateNextVersion(currentVersion, bumpTypeOrVersion = 'patch'
   let minor = parseInt(match[2], 10);
   let patch = parseInt(match[3], 10);
 
-  const bump = bumpTypeOrVersion.toLowerCase().trim();
+  const bump = bumpTypeOrVersion.toLowerCase().trim().replace(/^--?/, '');
 
   if (bump === 'patch') {
     patch += 1;

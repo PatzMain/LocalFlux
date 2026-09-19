@@ -21,6 +21,7 @@ declare global {
   interface Window {
     SafBridge?: {
       downloadApk: (downloadUrl: string, authHeader: string | null, fileName: string) => void;
+      cancelDownload?: () => void;
       installApk: (filePath: string) => boolean;
       canInstallPackages: () => boolean;
       openInstallPermissionSettings: () => void;

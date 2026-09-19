@@ -37,5 +37,12 @@ declare module '*/scripts/publish-release.mjs' {
     token: string,
     options?: { draft?: boolean; prerelease?: boolean }
   ): Promise<any>;
+  export async function uploadAssetWithTelemetry(
+    uploadUrlTemplate: string,
+    releaseId: number,
+    asset: AssetChecksum,
+    token: string,
+    maxRetries?: number
+  ): Promise<any>;
   export async function publishRelease(options?: any): Promise<any>;
 }

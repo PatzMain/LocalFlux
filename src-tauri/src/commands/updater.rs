@@ -86,11 +86,13 @@ pub fn parse_latest_release(
 
         let remote_tag = &rel.tag_name;
         if is_newer_semver(remote_tag, current_version) {
-            // Find APK asset
+            // Find APK asset (preferring version-tagged APK over generic release APK)
+            let clean_ver = remote_tag.trim_start_matches('v').trim_start_matches('V');
             let apk_asset = rel
                 .assets
                 .iter()
-                .find(|a| a.name.ends_with(".apk"));
+                .find(|a| a.name.ends_with(".apk") && (a.name.contains(remote_tag) || a.name.contains(clean_ver)))
+                .or_else(|| rel.assets.iter().find(|a| a.name.ends_with(".apk")));
 
             if let Some(asset) = apk_asset {
                 let download_url = if let Some(t) = token {
@@ -152,7 +154,15 @@ pub fn install_update(file_path: String) -> Result<bool, String> {
         Ok(true)
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer")
+            .arg(format!("/select,\"{}\"", path.display()))
+            .spawn();
+        Ok(true)
+    }
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         // On desktop, reveal or open file with default handler
         log::info!("Update APK ready at: {}", path.display());

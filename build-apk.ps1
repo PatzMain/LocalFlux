@@ -154,7 +154,21 @@ if (Test-Path $StampFile) {
     $previousRustHash = (Get-Content $StampFile -Raw).Trim()
 }
 
-$rustSoExists = (Test-Path $TargetSo) -or (Test-Path $ReleaseCargoSo)
+# Ensure jniLibs dir exists
+$targetJniDir = Join-Path $AndroidProjectDir "app\src\main\jniLibs\arm64-v8a"
+if (-not (Test-Path $targetJniDir)) {
+    New-Item -ItemType Directory -Path $targetJniDir -Force | Out-Null
+}
+
+# If release cargo .so exists, ensure it is copied to TargetSo if missing or newer
+if (Test-Path $ReleaseCargoSo) {
+    if ((-not (Test-Path $TargetSo)) -or ((Get-Item $ReleaseCargoSo).LastWriteTime -gt (Get-Item $TargetSo).LastWriteTime)) {
+        Copy-Item -Path $ReleaseCargoSo -Destination $TargetSo -Force
+        Write-Host "  -> Synced native library from $ReleaseCargoSo to $TargetSo" -ForegroundColor Gray
+    }
+}
+
+$rustSoExists = (Test-Path $TargetSo)
 $sourcesUnchanged = ($currentRustHash -eq $previousRustHash)
 
 $shouldRebuildRust = $true
@@ -185,11 +199,6 @@ if ($shouldRebuildRust) {
         Pop-Location
     }
 
-    # Ensure jniLibs dir exists and copy .so
-    $targetJniDir = Join-Path $AndroidProjectDir "app\src\main\jniLibs\arm64-v8a"
-    if (-not (Test-Path $targetJniDir)) {
-        New-Item -ItemType Directory -Path $targetJniDir -Force | Out-Null
-    }
     if (Test-Path $ReleaseCargoSo) {
         Copy-Item -Path $ReleaseCargoSo -Destination $TargetSo -Force
         Write-Host "  -> Copied fresh .so to $TargetSo" -ForegroundColor Gray
@@ -271,35 +280,28 @@ if ($SkipSign) {
         $KeyAlias = "localflux"
         $KeyPass = "localflux"
         Write-Host "  -> Using existing local project release keystore: $KeyPath" -ForegroundColor Gray
-    } elseif (Test-Path $DebugKeystore) {
-        $KeyPath = $DebugKeystore
-        $KeyAlias = "androiddebugkey"
-        $KeyPass = "android"
-        Write-Host "  -> Using developer debug keystore: $KeyPath" -ForegroundColor Gray
     } else {
-        # Auto-generate a local release keystore
+        # Auto-generate local project release keystore
         if (-not (Test-Path $KeystoreDir)) {
             New-Item -ItemType Directory -Path $KeystoreDir -Force | Out-Null
         }
-        $KeyPath = $ProjectKeystore
-        $KeyAlias = "localflux"
-        $KeyPass = "localflux"
-        Write-Host "  -> Generating local release keystore at $KeyPath..." -ForegroundColor Cyan
         $KeyTool = Join-Path $env:JAVA_HOME "bin\keytool.exe"
-        $ktArgs = @(
-            "-genkeypair", "-v",
-            "-keystore", $KeyPath,
-            "-alias", $KeyAlias,
-            "-keyalg", "RSA",
-            "-keysize", "2048",
-            "-validity", "10000",
-            "-storepass", $KeyPass,
-            "-keypass", $KeyPass,
-            "-dname", "CN=LocalFlux, OU=Release, O=LocalFlux, L=Local, ST=Local, C=US"
-        )
-        $ktProc = Start-Process $KeyTool -ArgumentList $ktArgs -NoNewWindow -PassThru -Wait
-        if ($ktProc.ExitCode -ne 0) {
-            Write-Error "keytool failed to generate release keystore."
+        if (Test-Path $KeyTool) {
+            $KeyPath = $ProjectKeystore
+            $KeyAlias = "localflux"
+            $KeyPass = "localflux"
+            Write-Host "  -> Generating local project release keystore at $KeyPath..." -ForegroundColor Cyan
+            & $KeyTool -genkeypair -v -keystore $KeyPath -alias $KeyAlias -keyalg RSA -keysize 2048 -validity 10000 -storepass $KeyPass -keypass $KeyPass -dname "CN=LocalFlux, OU=Release, O=LocalFlux, L=Local, ST=Local, C=US"
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $KeyPath)) {
+                Write-Warning "keytool failed to generate release keystore. Attempting debug keystore fallback."
+                $KeyPath = ""
+            }
+        }
+        if ((-not $KeyPath -or -not (Test-Path $KeyPath)) -and (Test-Path $DebugKeystore)) {
+            $KeyPath = $DebugKeystore
+            $KeyAlias = "androiddebugkey"
+            $KeyPass = "android"
+            Write-Host "  -> Using developer debug keystore fallback: $KeyPath" -ForegroundColor Gray
         }
     }
 
@@ -317,13 +319,13 @@ if ($SkipSign) {
     # Apksigner
     if (Test-Path $signedApkPath) { Remove-Item $signedApkPath -Force }
     Write-Host "  -> Executing apksigner..." -ForegroundColor Cyan
-    & cmd.exe /c $ApkSigner sign --ks $KeyPath --ks-key-alias $KeyAlias --ks-pass "pass:$KeyPass" --out $signedApkPath $alignedApkPath
+    & cmd.exe /c "`"$ApkSigner`" sign --ks `"$KeyPath`" --ks-key-alias `"$KeyAlias`" --ks-pass `"pass:$KeyPass`" --out `"$signedApkPath`" `"$alignedApkPath`""
     if ($LASTEXITCODE -ne 0) {
         Write-Error "apksigner sign failed with exit code $LASTEXITCODE"
     }
 
     # Verify Signature
-    & cmd.exe /c $ApkSigner verify --verbose $signedApkPath
+    & cmd.exe /c "`"$ApkSigner`" verify --verbose `"$signedApkPath`""
     if ($LASTEXITCODE -ne 0) {
         Write-Error "apksigner verify failed with exit code $LASTEXITCODE"
     }
@@ -360,8 +362,9 @@ Write-Host "    SHA-256: $releaseApkHash" -ForegroundColor Gray
 # ---------------------------------------------------------------------------
 if ($Publish) {
     Write-Host "`n[Publish] Invoking release publisher (scripts/publish-release.mjs)..." -ForegroundColor Yellow
-    $pubProc = Start-Process "node" -ArgumentList "./scripts/publish-release.mjs" -NoNewWindow -PassThru -Wait
-    if ($pubProc.ExitCode -ne 0) {
-        Write-Error "Publish release script failed with exit code $($pubProc.ExitCode)"
+    $publisherScript = Join-Path $ProjectRoot "scripts\publish-release.mjs"
+    & node $publisherScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Publish release script failed with exit code $LASTEXITCODE"
     }
 }

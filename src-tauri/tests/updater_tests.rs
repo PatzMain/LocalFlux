@@ -131,3 +131,37 @@ fn test_parse_latest_release_ignores_drafts_and_prereleases() {
     let update = parse_latest_release(&mock_json, "0.1.0", None).unwrap();
     assert!(update.is_none());
 }
+
+#[test]
+fn test_parse_latest_release_prefers_version_tagged_apk() {
+    let mock_data = serde_json::json!([
+      {
+        "tag_name": "v0.4.0",
+        "name": "LocalFlux v0.4.0",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "LocalFlux-release.apk",
+            "size": 18000000,
+            "browser_download_url": "https://github.com/PatzMain/LocalFlux/releases/download/v0.4.0/LocalFlux-release.apk",
+            "url": "https://api.github.com/repos/PatzMain/LocalFlux/releases/assets/generic"
+          },
+          {
+            "name": "LocalFlux-v0.4.0.apk",
+            "size": 18000000,
+            "browser_download_url": "https://github.com/PatzMain/LocalFlux/releases/download/v0.4.0/LocalFlux-v0.4.0.apk",
+            "url": "https://api.github.com/repos/PatzMain/LocalFlux/releases/assets/tagged"
+          }
+        ]
+      }
+    ]);
+    let mock_json = mock_data.to_string();
+
+    let update = parse_latest_release(&mock_json, "0.1.0", None)
+        .expect("Failed to parse")
+        .expect("Expected update");
+
+    // Even though LocalFlux-release.apk appears first, LocalFlux-v0.4.0.apk should be selected
+    assert_eq!(update.asset_name, "LocalFlux-v0.4.0.apk");
+}

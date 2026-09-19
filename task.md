@@ -51,3 +51,14 @@
   - [x] 6.8 Build, Test, and Local APK Release Verification <!-- id: 6.8 -->
   - [x] 6.9 Update `context.md`, `task.md`, and `implementation_plan.md` <!-- id: 6.9 -->
 
+- [x] 7. Skeptical Review & Hardening <!-- id: 7 -->
+  - [x] 7.1 Fix version desynchronization: dynamically source `CURRENT_APP_VERSION` from `package.json` <!-- id: 7.1 -->
+  - [x] 7.2 Fix path spaces bug in `build-apk.ps1` for `keytool`, `zipalign`, and `apksigner` <!-- id: 7.2 -->
+  - [x] 7.3 Fix Rust `.so` cache synchronization to ensure library is always present in `jniLibs` <!-- id: 7.3 -->
+  - [x] 7.4 Prioritize project release keystore generation over debug keystore <!-- id: 7.4 -->
+  - [x] 7.5 Implement download cancellation support in `SafBridge.kt` and `updateService.ts` <!-- id: 7.5 -->
+  - [x] 7.6 Add focus and visibilitychange auto-refresh for `canInstall` in `useUpdateStore.ts` <!-- id: 7.6 -->
+  - [x] 7.7 Prefer version-tagged APK over generic release APK in Rust and TypeScript <!-- id: 7.7 -->
+  - [x] 7.8 Add test coverage for `uploadAssetWithTelemetry`, dashed bump flags, and version-tagged APK selection <!-- id: 7.8 -->
+  - [x] 7.9 Run full build, test suite (90 tests passing), and local APK build (<35s) <!-- id: 7.9 -->
+

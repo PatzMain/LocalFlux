@@ -147,3 +147,12 @@ LocalFlux/
    - Frontend React updater in `src/features/updater/` (`updateService.ts`, `useUpdateStore.ts`, `UpdateDialog.tsx`, with `App.tsx` and `SettingsView.tsx` integration).
    - Unit tests and build-then-test verification.
 
+7. **Skeptical Review & Hardening**:
+   - Single Source of Truth Versioning: Prevented version desynchronization by dynamically sourcing `CURRENT_APP_VERSION` from `package.json` in `updateService.ts`, ensuring bump operations always reflect immediately without stale constants.
+   - Spaces in Paths Fix: Wrapped variables and used native call operator `&` in `build-apk.ps1` for `keytool`, `zipalign`, and `apksigner` to resolve `Illegal option` failures on path spaces (e.g. `My Projects`).
+   - Rust Cache Sync Fix: Ensured `liblocalflux_lib.so` is synchronized to `jniLibs/arm64-v8a` when present before checking whether to skip `cargo build`, preventing missing shared library errors.
+   - Project Keystore Priority: Enforced project release keystore auto-generation and resolution in `.keystore/release.keystore` to guarantee consistent release signatures across pipeline runs.
+   - Native Download Cancellation: Added `@JavascriptInterface fun cancelDownload()` in `SafBridge.kt` and `cancelDownloadApk` in `updateService.ts` to abort background HTTP streams and delete partial `.apk` files on cancel.
+   - Automatic Permission Refresh: Added `focus` and `visibilitychange` listeners to `useUpdateStore.ts` so `canInstall` refreshes instantly when users return from system settings.
+   - Version-Tagged APK Preference: Prioritized versioned APK names over generic release APKs in both Rust and TypeScript release parsers.
+

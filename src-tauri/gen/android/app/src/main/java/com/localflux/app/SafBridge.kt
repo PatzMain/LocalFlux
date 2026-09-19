@@ -2,14 +2,15 @@ package com.localflux.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import org.json.JSONObject
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -19,6 +20,14 @@ class SafBridge(
     private val activity: Activity,
     private val webView: WebView
 ) {
+    @Volatile
+    private var isCancelled = false
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    @Volatile
+    private var downloadThread: Thread? = null
 
     @JavascriptInterface
     fun canInstallPackages(): Boolean {
@@ -45,10 +54,32 @@ class SafBridge(
     }
 
     @JavascriptInterface
+    fun cancelDownload() {
+        isCancelled = true
+        try {
+            activeConnection?.disconnect()
+        } catch (e: Throwable) {
+            e.printStackTrace()
+        }
+        try {
+            downloadThread?.interrupt()
+        } catch (e: Throwable) {
+            e.printStackTrace()
+        }
+        notifyJsUpdateProgress(0, 0, 0, false, "Download cancelled", null)
+    }
+
+    @JavascriptInterface
     fun installApk(filePath: String): Boolean {
         val file = File(filePath)
         if (!file.exists()) {
             notifyJsUpdateProgress(0, 0, 0, false, "APK file not found at: $filePath", null)
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !canInstallPackages()) {
+            openInstallPermissionSettings()
+            notifyJsUpdateProgress(0, 0, 0, false, "Unknown app sources permission required", null)
             return false
         }
 
@@ -60,7 +91,25 @@ class SafBridge(
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
+
+            // Grant read permission to all candidate package installer activities
+            val resInfoList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.packageManager.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                activity.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+
+            for (resolveInfo in resInfoList) {
+                val packageName = resolveInfo.activityInfo.packageName
+                activity.grantUriPermission(packageName, apkUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
             activity.startActivity(intent)
             true
         } catch (e: Exception) {
@@ -72,13 +121,17 @@ class SafBridge(
 
     @JavascriptInterface
     fun downloadApk(downloadUrl: String, authHeader: String?, fileName: String) {
-        Thread {
+        isCancelled = false
+        val thread = Thread {
             executeDownload(downloadUrl, authHeader, fileName)
-        }.start()
+        }
+        downloadThread = thread
+        thread.start()
     }
 
     private fun executeDownload(downloadUrl: String, authHeader: String?, fileName: String) {
         var connection: HttpURLConnection? = null
+        var destinationFile: File? = null
         try {
             var currentUrl = downloadUrl
             var currentAuth = authHeader
@@ -86,17 +139,24 @@ class SafBridge(
             val maxRedirects = 5
 
             while (redirects < maxRedirects) {
+                if (isCancelled) return
+
                 val urlObj = URL(currentUrl)
                 connection = urlObj.openConnection() as HttpURLConnection
+                activeConnection = connection
                 connection.instanceFollowRedirects = false
 
                 // CRITICAL S3 STRIP RULE:
                 // Amazon S3 presigned asset URLs reject requests with custom Authorization headers with HTTP 400.
-                // If redirected to amazonaws.com or github-production-release-asset, strip Authorization header.
+                // If redirected to amazonaws.com or github-production-release-asset, strip Authorization header permanently.
                 val isS3 = currentUrl.contains("amazonaws.com", ignoreCase = true) ||
                         currentUrl.contains("github-production-release-asset", ignoreCase = true)
 
-                if (!currentAuth.isNullOrBlank() && !isS3) {
+                if (isS3) {
+                    currentAuth = null
+                }
+
+                if (!currentAuth.isNullOrBlank()) {
                     connection.setRequestProperty("Authorization", currentAuth)
                 }
                 connection.setRequestProperty("User-Agent", "LocalFlux-Android-Updater")
@@ -107,14 +167,16 @@ class SafBridge(
                 val status = connection.responseCode
                 if (status == HttpURLConnection.HTTP_MOVED_TEMP ||
                     status == HttpURLConnection.HTTP_MOVED_PERM ||
-                    status == 307 || status == 308
+                    status == 303 || status == 307 || status == 308
                 ) {
                     val location = connection.getHeaderField("Location")
                     connection.disconnect()
+                    activeConnection = null
                     if (location.isNullOrBlank()) {
                         throw IOException("Redirect response missing Location header (HTTP $status)")
                     }
-                    currentUrl = location
+                    // Handle both relative and absolute redirect URLs
+                    currentUrl = URL(URL(currentUrl), location.trim()).toString()
                     redirects++
                     continue
                 }
@@ -125,6 +187,8 @@ class SafBridge(
 
                 break
             }
+
+            if (isCancelled) return
 
             if (connection == null) {
                 throw IOException("Unable to establish connection to $downloadUrl")
@@ -138,7 +202,7 @@ class SafBridge(
             if (!updatesDir.exists()) {
                 updatesDir.mkdirs()
             }
-            val destinationFile = File(updatesDir, actualFileName)
+            destinationFile = File(updatesDir, actualFileName)
 
             connection.inputStream.use { input ->
                 FileOutputStream(destinationFile).use { output ->
@@ -148,6 +212,12 @@ class SafBridge(
                     var lastReportTime: Long = 0
 
                     while (input.read(buffer).also { bytesRead = it } != -1) {
+                        if (isCancelled) {
+                            output.flush()
+                            if (destinationFile.exists()) destinationFile.delete()
+                            return
+                        }
+
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
 
@@ -165,14 +235,29 @@ class SafBridge(
                 }
             }
 
+            if (isCancelled) {
+                if (destinationFile.exists()) destinationFile.delete()
+                return
+            }
+
             // Successfully finished
             notifyJsUpdateProgress(totalBytes, totalBytes, 100, true, null, destinationFile.absolutePath)
 
         } catch (e: Throwable) {
+            if (isCancelled) {
+                try {
+                    destinationFile?.let { if (it.exists()) it.delete() }
+                } catch (_: Throwable) {}
+                return
+            }
             e.printStackTrace()
             notifyJsUpdateProgress(0, 0, 0, false, e.message ?: "Unknown download error", null)
         } finally {
-            connection?.disconnect()
+            try {
+                connection?.disconnect()
+            } catch (_: Throwable) {}
+            activeConnection = null
+            downloadThread = null
         }
     }
 
@@ -185,8 +270,8 @@ class SafBridge(
         path: String?
     ) {
         activity.runOnUiThread {
-            val errorJs = if (error != null) "\"${escapeJs(error)}\"" else "null"
-            val pathJs = if (path != null) "\"${escapeJs(path)}\"" else "null"
+            val errorJs = if (error != null) JSONObject.quote(error) else "null"
+            val pathJs = if (path != null) JSONObject.quote(path) else "null"
 
             // Direct callback function on window
             val script = "window.onApkDownloadProgress && window.onApkDownloadProgress($bytes, $totalBytes, $percent, $finished, $errorJs, $pathJs);"
@@ -213,12 +298,5 @@ class SafBridge(
             """.trimIndent()
             webView.evaluateJavascript(eventScript, null)
         }
-    }
-
-    private fun escapeJs(str: String): String {
-        return str.replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
     }
 }

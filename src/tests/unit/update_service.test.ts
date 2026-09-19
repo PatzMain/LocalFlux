@@ -7,6 +7,7 @@ import {
   checkForUpdate,
   canInstallPackages,
   openInstallPermissionSettings,
+  downloadApk,
   installApk,
   getStoredGitHubToken,
   setStoredGitHubToken,
@@ -23,6 +24,8 @@ const storageMock = (() => {
 })();
 (globalThis as any).localStorage = storageMock;
 (globalThis as any).window = globalThis;
+(globalThis as any).addEventListener = vi.fn();
+(globalThis as any).removeEventListener = vi.fn();
 
 describe('Update Service', () => {
   beforeEach(() => {
@@ -217,6 +220,46 @@ describe('Update Service', () => {
       const result = await installApk('/path/to/apk.apk');
       expect(result).toBe(true);
       expect(mockInstall).toHaveBeenCalledWith('/path/to/apk.apk');
+    });
+
+    it('delegates cancelDownload to window.SafBridge.cancelDownload', () => {
+      const mockCancel = vi.fn();
+      window.SafBridge = {
+        installApk: vi.fn(),
+        canInstallPackages: vi.fn(),
+        openInstallPermissionSettings: vi.fn(),
+        downloadApk: vi.fn(),
+        cancelDownload: mockCancel,
+      };
+
+      const cancelFn = downloadApk('https://example.com/app.apk', 'app.apk');
+      cancelFn();
+      expect(mockCancel).toHaveBeenCalled();
+    });
+
+    it('prefers version-tagged APK asset when multiple APK assets are attached', async () => {
+      const mockReleases = [
+        {
+          tag_name: 'v0.5.0',
+          draft: false,
+          prerelease: false,
+          assets: [
+            { name: 'LocalFlux-release.apk', size: 100, browser_download_url: 'https://generic.apk' },
+            { name: 'LocalFlux-v0.5.0.apk', size: 100, browser_download_url: 'https://versioned.apk' },
+          ],
+        },
+      ];
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => mockReleases,
+      } as any);
+
+      const update = await checkForUpdate(undefined, '0.1.0');
+      expect(update).not.toBeNull();
+      expect(update?.assetName).toBe('LocalFlux-v0.5.0.apk');
+      expect(update?.downloadUrl).toBe('https://versioned.apk');
     });
   });
 });
