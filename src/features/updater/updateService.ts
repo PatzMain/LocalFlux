@@ -1,4 +1,5 @@
 import { safeInvoke } from '../../utils/ipc';
+import tauriConfig from '../../../src-tauri/tauri.conf.json';
 import packageInfo from '../../../package.json';
 import { UpdateInfo, ApkDownloadProgress } from './types';
 
@@ -6,7 +7,7 @@ const SNOOZE_STORAGE_KEY = 'localflux_update_snooze_until';
 const GITHUB_TOKEN_STORAGE_KEY = 'localflux_github_pat';
 const DEFAULT_OWNER = 'PatzMain';
 const DEFAULT_REPO = 'LocalFlux';
-export const CURRENT_APP_VERSION: string = packageInfo.version;
+export const CURRENT_APP_VERSION: string = tauriConfig.version || packageInfo.version;
 
 export function isNewerVersion(remoteTagOrVersion: string, currentVersion: string): boolean {
   const clean = (v: string) => v.trim().replace(/^[vV]/, '').split('-')[0];
