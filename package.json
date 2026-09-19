@@ -9,6 +9,8 @@
     "android:dev": "tauri android dev",
     "build": "tsc && vite build",
     "build:apk": "powershell -ExecutionPolicy Bypass -File ./build-apk.ps1",
+    "release": "powershell -ExecutionPolicy Bypass -File ./build-apk.ps1 -Publish",
+    "release:publish": "node ./scripts/publish-release.mjs",
     "publish:release": "node ./scripts/publish-release.mjs",
     "version:bump": "node ./scripts/bump-version.mjs",
     "android:build": "npm run build && cd src-tauri/gen/android && gradlew.bat assembleArm64Release",
