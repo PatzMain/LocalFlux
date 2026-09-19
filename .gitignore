@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+target/
+src-tauri/target/
+
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+**/build/
+*.apk
+*.aab
+
+# Local environment
+.env
+.env.local
+.env.*.local
+*.log
+
+# IDE and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
