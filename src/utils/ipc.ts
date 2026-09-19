@@ -325,6 +325,29 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       return info as T;
     }
 
+    case "get_directory_presets": {
+      return [
+        {
+          id: "downloads",
+          label: "Downloads",
+          path: "/storage/emulated/0/Download",
+          sublabel: "Default downloads",
+        },
+        {
+          id: "music",
+          label: "Music",
+          path: "/storage/emulated/0/Music",
+          sublabel: "Audio library",
+        },
+        {
+          id: "movies",
+          label: "Movies",
+          path: "/storage/emulated/0/Movies",
+          sublabel: "Video library",
+        },
+      ] as T;
+    }
+
     case "select_download_directory": {
       return "/storage/emulated/0/Download" as T;
     }
