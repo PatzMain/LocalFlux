@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { safeInvoke } from '../../utils/ipc';
 import packageInfo from '../../../package.json';
 import { UpdateInfo, ApkDownloadProgress } from './types';
 
@@ -245,7 +245,7 @@ export async function installApk(filePath: string): Promise<boolean> {
   }
 
   try {
-    return await invoke<boolean>('install_update', { filePath });
+    return await safeInvoke<boolean>('install_update', { filePath });
   } catch (e) {
     console.error('Failed to trigger update installer:', e);
     return false;

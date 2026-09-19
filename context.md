@@ -35,6 +35,7 @@ src/
     settingsStore.ts    # Settings store
   utils/
     formatters.ts       # Duration, bytes, date formatting
+    ipc.ts              # Resilient IPC abstraction (Tauri native bridge + browser dev simulation)
     sanitize.ts         # Filename sanitization & traversal prevention
     validation.ts       # URL validation & provider detection
 

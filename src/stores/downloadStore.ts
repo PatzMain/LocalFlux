@@ -1,6 +1,5 @@
 import { create } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { safeInvoke, safeListen } from "../utils/ipc";
 import { DownloadJob, DownloadRequest } from "../types";
 
 interface DownloadStore {
@@ -29,7 +28,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     await get().fetchJobs();
 
     try {
-      await listen<DownloadJob>("download-update", (event) => {
+      await safeListen<DownloadJob>("download-update", (event) => {
         const updated = event.payload;
         set((state) => {
           const isActive =
@@ -78,8 +77,8 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     set({ loading: true });
     try {
       const [active, all] = await Promise.all([
-        invoke<DownloadJob[]>("get_active_jobs").catch(() => []),
-        invoke<DownloadJob[]>("get_history").catch(() => []),
+        safeInvoke<DownloadJob[]>("get_active_jobs").catch(() => []),
+        safeInvoke<DownloadJob[]>("get_history").catch(() => []),
       ]);
       set({
         activeJobs: active,
@@ -95,7 +94,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   startDownload: async (request: DownloadRequest) => {
-    const job = await invoke<DownloadJob>("start_download", { request });
+    const job = await safeInvoke<DownloadJob>("start_download", { request });
     set((state) => ({
       activeJobs: [job, ...state.activeJobs.filter((j) => j.id !== job.id)],
       history: [job, ...state.history.filter((j) => j.id !== job.id)],
@@ -120,7 +119,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   cancelDownload: async (jobId: string) => {
-    await invoke("cancel_download", { jobId });
+    await safeInvoke("cancel_download", { jobId });
     set((state) => ({
       activeJobs: state.activeJobs.filter((j) => j.id !== jobId),
       history: state.history.map((j) =>
@@ -130,7 +129,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   clearHistory: async (jobId?: string) => {
-    await invoke("clear_history", { jobId });
+    await safeInvoke("clear_history", { jobId });
     set((state) => ({
       history: jobId ? state.history.filter((j) => j.id !== jobId) : [],
     }));

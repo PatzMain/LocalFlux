@@ -11,7 +11,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useUpdateStore, CURRENT_APP_VERSION } from "../updater";
-import { invoke } from "@tauri-apps/api/core";
+import { safeInvoke } from "../../utils/ipc";
 
 export const SettingsView: React.FC = () => {
   const { settings, systemInfo, fetchSettings, updateSettings, fetchSystemInfo } =
@@ -50,7 +50,7 @@ export const SettingsView: React.FC = () => {
     }
 
     try {
-      const selected = await invoke<string | null>("select_download_directory");
+      const selected = await safeInvoke<string | null>("select_download_directory");
       if (selected) {
         await updateSettings({ ...settings, download_directory: selected });
       }
@@ -62,7 +62,7 @@ export const SettingsView: React.FC = () => {
 
   const handleEmergencyCleanup = async () => {
     try {
-      await invoke("emergency_cleanup");
+      await safeInvoke("emergency_cleanup");
       alert("Emergency cleanup executed: all child processes terminated and temporary scratch files purged.");
     } catch (e) {
       console.error(e);

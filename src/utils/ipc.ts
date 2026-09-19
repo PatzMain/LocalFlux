@@ -1,0 +1,349 @@
+import { AppSettings, DownloadJob, DownloadRequest, MediaInfo, SystemInfo } from "../types";
+
+/**
+ * Checks if the Tauri native IPC runtime is accessible.
+ */
+export function isTauriAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as any;
+  return Boolean(
+    w.__TAURI_INTERNALS__?.invoke ||
+    w.__TAURI__?.core?.invoke ||
+    (w.isTauri && w.__TAURI_INTERNALS__)
+  );
+}
+
+// In-memory mock state for dev browser mode
+const MOCK_STORAGE_KEY_JOBS = "localflux_mock_jobs";
+const MOCK_STORAGE_KEY_SETTINGS = "localflux_mock_settings";
+
+function getStoredMockJobs(): DownloadJob[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(MOCK_STORAGE_KEY_JOBS);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredMockJobs(jobs: DownloadJob[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(MOCK_STORAGE_KEY_JOBS, JSON.stringify(jobs));
+  } catch (e) {
+    console.warn("Failed to persist mock jobs:", e);
+  }
+}
+
+const activeTimers = new Map<string, NodeJS.Timeout[]>();
+
+/**
+ * Dispatches simulated mock events to listeners in the browser.
+ */
+export function emitMockEvent<T>(event: string, payload: T) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(`mock-event-${event}`, { detail: payload }));
+  }
+}
+
+/**
+ * Safe event listener supporting both native Tauri event listeners and browser dev mock events.
+ */
+export async function safeListen<T>(
+  event: string,
+  callback: (event: { payload: T }) => void
+): Promise<() => void> {
+  if (isTauriAvailable()) {
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      return await listen<T>(event, callback);
+    } catch (e) {
+      console.warn(`[IPC] Tauri listen failed for '${event}', falling back to browser event listener:`, e);
+    }
+  }
+
+  const handler = (e: Event) => {
+    const ce = e as CustomEvent<T>;
+    callback({ payload: ce.detail });
+  };
+
+  const eventName = `mock-event-${event}`;
+  window.addEventListener(eventName, handler);
+  return () => {
+    window.removeEventListener(eventName, handler);
+  };
+}
+
+/**
+ * Safe invoke function that wraps Tauri's native invoke and falls back to a realistic
+ * browser mock when running under `npm run dev` outside Tauri webviews.
+ */
+export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (isTauriAvailable()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<T>(cmd, args);
+    } catch (err: any) {
+      // If error indicates Tauri internals were not initialized, fallback to mock
+      if (
+        err?.message?.includes("invoke") ||
+        err?.message?.includes("undefined") ||
+        err?.toString()?.includes("reading 'invoke'")
+      ) {
+        console.warn(`[IPC] Native Tauri invoke unavailable for '${cmd}', falling back to dev mock.`, err);
+        return mockInvoke<T>(cmd, args);
+      }
+      throw err;
+    }
+  }
+
+  return mockInvoke<T>(cmd, args);
+}
+
+/**
+ * Comprehensive dev mock implementation for pure browser development.
+ */
+async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  console.info(`[Dev Mock IPC] Executing command: ${cmd}`, args);
+
+  switch (cmd) {
+    case "resolve_media": {
+      const url = (args?.url as string) || "";
+      if (url.includes("spotify")) {
+        return {
+          url,
+          title: "Spotify Track - Legal Compliance Notice",
+          thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
+          duration: 180,
+          provider: "spotify",
+          formats: [],
+          description: "Spotify DRM Protected - Cannot rip catalog audio",
+        } as T;
+      }
+
+      // YouTube or generic media mock
+      const videoId = url.includes("v=")
+        ? url.split("v=")[1].slice(0, 11)
+        : url.split("/").pop() || "demo-video";
+
+      const mediaInfo: MediaInfo = {
+        url,
+        title: `LocalFlux Demo Media (${videoId})`,
+        thumbnail: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=480&q=80",
+        duration: 215,
+        provider: url.includes("youtu") ? "youtube" : "direct",
+        formats: [
+          {
+            format_id: "best-mp4",
+            ext: "mp4",
+            resolution: "1080p",
+            vcodec: "h264",
+            acodec: "aac",
+            filesize: 45200000,
+          },
+          {
+            format_id: "720-mp4",
+            ext: "mp4",
+            resolution: "720p",
+            vcodec: "h264",
+            acodec: "aac",
+            filesize: 24100000,
+          },
+          {
+            format_id: "best-mp3",
+            ext: "mp3",
+            vcodec: "none",
+            acodec: "mp3",
+            filesize: 6400000,
+          },
+        ],
+      };
+
+      return mediaInfo as T;
+    }
+
+    case "start_download": {
+      const req = args?.request as DownloadRequest;
+      const jobId = "job-" + Math.random().toString(36).substring(2, 9);
+      const isAudio = req.format === "mp3";
+      const totalBytes = isAudio ? 6400000 : 45200000;
+
+      const job: DownloadJob = {
+        id: jobId,
+        source_url: req.url,
+        provider: req.provider,
+        title: `LocalFlux Download (${req.format.toUpperCase()})`,
+        requested_format: req.format,
+        quality: req.quality,
+        status: "queued",
+        progress: 0,
+        downloaded_bytes: 0,
+        total_bytes: totalBytes,
+        speed: "0 MB/s",
+        eta: "Calculating...",
+        output_path: `/storage/emulated/0/Download/LocalFlux-${jobId}.${req.format}`,
+        created_at: new Date().toISOString(),
+      };
+
+      const existing = getStoredMockJobs();
+      saveStoredMockJobs([job, ...existing.filter((j) => j.id !== jobId)]);
+      emitMockEvent("download-update", job);
+
+      // Simulate download progress steps
+      const timeouts: NodeJS.Timeout[] = [];
+
+      // Step 1: Resolving
+      timeouts.push(
+        setTimeout(() => {
+          job.status = "resolving";
+          job.progress = 5;
+          saveStoredMockJobs([job, ...getStoredMockJobs().filter((j) => j.id !== jobId)]);
+          emitMockEvent("download-update", { ...job });
+        }, 600)
+      );
+
+      // Step 2: Downloading
+      for (let p = 10; p <= 85; p += 15) {
+        timeouts.push(
+          setTimeout(() => {
+            job.status = "downloading";
+            job.progress = p;
+            job.downloaded_bytes = Math.round((totalBytes * p) / 100);
+            job.speed = "3.8 MB/s";
+            job.eta = `${Math.max(1, Math.round((100 - p) / 15))}s`;
+            saveStoredMockJobs([job, ...getStoredMockJobs().filter((j) => j.id !== jobId)]);
+            emitMockEvent("download-update", { ...job });
+          }, 800 + p * 40)
+        );
+      }
+
+      // Step 3: Converting / Merging
+      timeouts.push(
+        setTimeout(() => {
+          job.status = "converting";
+          job.progress = 95;
+          job.speed = "Transcoding...";
+          job.eta = "Finalizing";
+          saveStoredMockJobs([job, ...getStoredMockJobs().filter((j) => j.id !== jobId)]);
+          emitMockEvent("download-update", { ...job });
+        }, 4600)
+      );
+
+      // Step 4: Completed
+      timeouts.push(
+        setTimeout(() => {
+          job.status = "completed";
+          job.progress = 100;
+          job.downloaded_bytes = totalBytes;
+          job.speed = "Done";
+          job.eta = "0s";
+          job.completed_at = new Date().toISOString();
+          saveStoredMockJobs([job, ...getStoredMockJobs().filter((j) => j.id !== jobId)]);
+          emitMockEvent("download-update", { ...job });
+          activeTimers.delete(jobId);
+        }, 5800)
+      );
+
+      activeTimers.set(jobId, timeouts);
+      return job as T;
+    }
+
+    case "cancel_download": {
+      const jobId = args?.jobId as string;
+      const timers = activeTimers.get(jobId);
+      if (timers) {
+        timers.forEach(clearTimeout);
+        activeTimers.delete(jobId);
+      }
+
+      const all = getStoredMockJobs();
+      const target = all.find((j) => j.id === jobId);
+      if (target) {
+        target.status = "cancelled";
+        target.error = "Cancelled by user";
+        saveStoredMockJobs(all);
+        emitMockEvent("download-update", { ...target });
+      }
+      return undefined as T;
+    }
+
+    case "get_active_jobs": {
+      const all = getStoredMockJobs();
+      const active = all.filter((j) =>
+        ["queued", "resolving", "downloading", "converting"].includes(j.status)
+      );
+      return active as T;
+    }
+
+    case "get_history": {
+      const all = getStoredMockJobs();
+      return all as T;
+    }
+
+    case "clear_history": {
+      const jobId = args?.jobId as string | undefined;
+      if (jobId) {
+        const remaining = getStoredMockJobs().filter((j) => j.id !== jobId);
+        saveStoredMockJobs(remaining);
+      } else {
+        const active = getStoredMockJobs().filter((j) =>
+          ["queued", "resolving", "downloading", "converting"].includes(j.status)
+        );
+        saveStoredMockJobs(active);
+      }
+      return undefined as T;
+    }
+
+    case "get_settings": {
+      try {
+        const raw = localStorage.getItem(MOCK_STORAGE_KEY_SETTINGS);
+        if (raw) return JSON.parse(raw) as T;
+      } catch {}
+      const defaultSettings: AppSettings = {
+        download_directory: "/storage/emulated/0/Download",
+        max_concurrent_downloads: 1,
+        auto_cleanup_temp: true,
+      };
+      return defaultSettings as T;
+    }
+
+    case "save_settings": {
+      const s = args?.settings as AppSettings;
+      try {
+        localStorage.setItem(MOCK_STORAGE_KEY_SETTINGS, JSON.stringify(s));
+      } catch {}
+      return undefined as T;
+    }
+
+    case "get_system_info": {
+      const info: SystemInfo = {
+        platform: "browser-dev (Simulation Mode)",
+        ytdlp_available: true,
+        ffmpeg_available: true,
+      };
+      return info as T;
+    }
+
+    case "select_download_directory": {
+      return "/storage/emulated/0/Download" as T;
+    }
+
+    case "emergency_cleanup": {
+      activeTimers.forEach((timers) => timers.forEach(clearTimeout));
+      activeTimers.clear();
+      saveStoredMockJobs([]);
+      return undefined as T;
+    }
+
+    case "install_update": {
+      console.info("[Dev Mock] Simulated APK installer invocation for path:", args?.filePath);
+      return true as T;
+    }
+
+    default: {
+      console.warn(`[Dev Mock] Unhandled mock command: ${cmd}`);
+      return null as T;
+    }
+  }
+}

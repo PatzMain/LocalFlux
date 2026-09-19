@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { safeInvoke } from "../../utils/ipc";
 import { DownloadJob, DownloadRequest, MediaInfo } from "../../types";
 import { DownloadResult, MediaProvider } from "../types";
 
@@ -20,11 +20,11 @@ export class DirectMediaProvider implements MediaProvider {
   }
 
   async resolve(url: string): Promise<MediaInfo> {
-    return await invoke<MediaInfo>("resolve_media", { url });
+    return await safeInvoke<MediaInfo>("resolve_media", { url });
   }
 
   async download(request: DownloadRequest): Promise<DownloadResult> {
-    const job = await invoke<DownloadJob>("start_download", { request });
+    const job = await safeInvoke<DownloadJob>("start_download", { request });
     return { job };
   }
 }

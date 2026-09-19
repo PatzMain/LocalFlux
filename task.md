@@ -62,3 +62,10 @@
   - [x] 7.8 Add test coverage for `uploadAssetWithTelemetry`, dashed bump flags, and version-tagged APK selection <!-- id: 7.8 -->
   - [x] 7.9 Run full build, test suite (90 tests passing), and local APK build (<35s) <!-- id: 7.9 -->
 
+- [x] 8. Robust Browser Dev Mode & IPC Safety <!-- id: 8 -->
+  - [x] 8.1 Create `src/utils/ipc.ts` with `isTauriAvailable()`, `safeInvoke()`, `safeListen()`, and full browser mock simulation <!-- id: 8.1 -->
+  - [x] 8.2 Add `app.withGlobalTauri: true` to `src-tauri/tauri.conf.json` <!-- id: 8.2 -->
+  - [x] 8.3 Update YouTube, Spotify, and Direct providers to use `safeInvoke` <!-- id: 8.3 -->
+  - [x] 8.4 Update downloadStore, settingsStore, SettingsView, and updateService to use `safeInvoke` and `safeListen` <!-- id: 8.4 -->
+  - [x] 8.5 Verify typecheck (0 errors), test suite (94 passing), and APK build (<45s) <!-- id: 8.5 -->
+

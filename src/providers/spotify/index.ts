@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { safeInvoke } from "../../utils/ipc";
 import { DownloadRequest, MediaInfo } from "../../types";
 import { DownloadResult, MediaProvider } from "../types";
 
@@ -12,7 +12,7 @@ export class SpotifyProvider implements MediaProvider {
   }
 
   async resolve(url: string): Promise<MediaInfo> {
-    return await invoke<MediaInfo>("resolve_media", { url });
+    return await safeInvoke<MediaInfo>("resolve_media", { url });
   }
 
   async download(_request: DownloadRequest): Promise<DownloadResult> {
