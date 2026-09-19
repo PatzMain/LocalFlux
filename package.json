@@ -4,14 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "tauri": "tauri",
     "dev": "vite",
     "android:dev": "tauri android dev",
     "build": "tsc && vite build",
-    "android:build": "tauri android build",
+    "android:build": "npm run build && cd src-tauri/gen/android && gradlew.bat assembleArm64Release",
     "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
     "test:unit": "vitest run",
     "test:integration": "vitest run --dir src/tests/integration",
-    "test:android": "tauri android build --debug",
+    "test:android": "npm run build && cd src-tauri/gen/android && gradlew.bat assembleArm64Debug",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"
   },

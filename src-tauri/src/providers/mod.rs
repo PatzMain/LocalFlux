@@ -1,0 +1,43 @@
+pub mod direct;
+pub mod spotify;
+pub mod youtube;
+
+use crate::errors::{AppError, AppErrorCode};
+use crate::media::formats::MediaInfo;
+
+pub fn detect_provider(url: &str) -> &'static str {
+    if youtube::is_youtube_url(url) {
+        "youtube"
+    } else if spotify::is_spotify_url(url) {
+        "spotify"
+    } else if direct::is_direct_media_url(url) {
+        "direct"
+    } else {
+        "unknown"
+    }
+}
+
+pub fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError> {
+    let provider = detect_provider(url);
+    match provider {
+        "youtube" => {
+            let normalized = youtube::normalize_youtube_url(url)?;
+            // Returns placeholder/spec until yt-dlp binary extraction is invoked
+            Ok(MediaInfo {
+                url: normalized,
+                provider: "youtube".to_string(),
+                title: "Resolving YouTube Video...".to_string(),
+                thumbnail: None,
+                duration: None,
+                formats: Vec::new(),
+                description: None,
+            })
+        }
+        "spotify" => spotify::resolve_spotify_metadata(url),
+        "direct" => direct::resolve_direct_metadata(url),
+        _ => Err(AppError::new(
+            AppErrorCode::UnsupportedProvider,
+            format!("No provider registered capable of handling: {url}"),
+        )),
+    }
+}

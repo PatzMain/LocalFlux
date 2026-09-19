@@ -1,0 +1,220 @@
+use crate::errors::{AppError, AppErrorCode};
+use crate::media::formats::{FormatInfo, MediaInfo, RequestedFormat, RequestedQuality};
+use regex::Regex;
+use serde_json::Value;
+
+pub fn is_youtube_url(url: &str) -> bool {
+    let re = Regex::new(
+        r"^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?v=|shorts/|embed/)|youtu\.be/)[a-zA-Z0-9_-]+",
+    )
+    .unwrap();
+    re.is_match(url.trim())
+}
+
+pub fn normalize_youtube_url(url: &str) -> Result<String, AppError> {
+    let trimmed = url.trim();
+    if !is_youtube_url(trimmed) {
+        return Err(AppError::invalid_url(format!(
+            "Invalid YouTube URL: {trimmed}"
+        )));
+    }
+
+    // Extract video ID safely
+    let re_watch = Regex::new(r"v=([a-zA-Z0-9_-]{11})").unwrap();
+    let re_short = Regex::new(r"youtu\.be/([a-zA-Z0-9_-]{11})").unwrap();
+    let re_shorts = Regex::new(r"shorts/([a-zA-Z0-9_-]{11})").unwrap();
+
+    let id = if let Some(caps) = re_watch.captures(trimmed) {
+        caps.get(1).map(|m| m.as_str())
+    } else if let Some(caps) = re_short.captures(trimmed) {
+        caps.get(1).map(|m| m.as_str())
+    } else if let Some(caps) = re_shorts.captures(trimmed) {
+        caps.get(1).map(|m| m.as_str())
+    } else {
+        None
+    };
+
+    if let Some(vid) = id {
+        Ok(format!("https://www.youtube.com/watch?v={vid}"))
+    } else {
+        // Return cleaned url without query tracking params
+        if let Ok(mut parsed) = url::Url::parse(trimmed) {
+            parsed.set_query(None);
+            Ok(parsed.to_string())
+        } else {
+            Ok(trimmed.to_string())
+        }
+    }
+}
+
+pub fn parse_youtube_json(json_str: &str, original_url: &str) -> Result<MediaInfo, AppError> {
+    let val: Value = serde_json::from_str(json_str).map_err(|e| {
+        AppError::extraction_failed(
+            "Failed to parse yt-dlp metadata JSON",
+            format!("{e}: {json_str}"),
+        )
+    })?;
+
+    let title = val["title"]
+        .as_str()
+        .unwrap_or("Unknown YouTube Title")
+        .to_string();
+    let thumbnail = val["thumbnail"].as_str().map(|s| s.to_string());
+    let duration = val["duration"].as_u64();
+    let description = val["description"].as_str().map(|s| s.to_string());
+
+    let mut formats = Vec::new();
+    if let Some(fmts) = val["formats"].as_array() {
+        for f in fmts {
+            let format_id = f["format_id"].as_str().unwrap_or("").to_string();
+            let ext = f["ext"].as_str().unwrap_or("").to_string();
+            let resolution = f["resolution"].as_str().map(|s| s.to_string());
+            let vcodec = f["vcodec"].as_str().map(|s| s.to_string());
+            let acodec = f["acodec"].as_str().map(|s| s.to_string());
+            let filesize = f["filesize"]
+                .as_u64()
+                .or_else(|| f["filesize_approx"].as_u64());
+
+            if !format_id.is_empty() {
+                formats.push(FormatInfo {
+                    format_id,
+                    ext,
+                    resolution,
+                    vcodec,
+                    acodec,
+                    filesize,
+                });
+            }
+        }
+    }
+
+    Ok(MediaInfo {
+        url: original_url.to_string(),
+        provider: "youtube".to_string(),
+        title,
+        thumbnail,
+        duration,
+        formats,
+        description,
+    })
+}
+
+pub fn build_ytdlp_extract_args<'a>(url: &'a str) -> Vec<&'a str> {
+    vec![
+        "--dump-json",
+        "--no-playlist",
+        "--no-warnings",
+        "--ignore-errors",
+        "--skip-download",
+        url,
+    ]
+}
+
+pub fn build_ytdlp_download_args<'a>(
+    url: &'a str,
+    output_template: &'a str,
+    format: RequestedFormat,
+    quality: RequestedQuality,
+    ffmpeg_location: &'a str,
+) -> Vec<&'a str> {
+    let mut args = vec![
+        "--no-playlist",
+        "--no-warnings",
+        "--newline",
+        "-o",
+        output_template,
+        "--ffmpeg-location",
+        ffmpeg_location,
+    ];
+
+    match format {
+        RequestedFormat::Mp3 => {
+            args.push("-x");
+            args.push("--audio-format");
+            args.push("mp3");
+            match quality {
+                RequestedQuality::Best | RequestedQuality::High => {
+                    args.push("--audio-quality");
+                    args.push("0"); // Best VBR
+                }
+                RequestedQuality::Medium => {
+                    args.push("--audio-quality");
+                    args.push("4"); // ~160-192k
+                }
+                RequestedQuality::Low => {
+                    args.push("--audio-quality");
+                    args.push("8"); // ~128k
+                }
+            }
+        }
+        RequestedFormat::Mp4 => {
+            args.push("--merge-output-format");
+            args.push("mp4");
+            args.push("-f");
+            match quality {
+                RequestedQuality::Best => {
+                    args.push("bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best");
+                }
+                RequestedQuality::High => {
+                    args.push("bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best");
+                }
+                RequestedQuality::Medium => {
+                    args.push("bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best");
+                }
+                RequestedQuality::Low => {
+                    args.push("bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best");
+                }
+            }
+        }
+    }
+
+    args.push(url);
+    args
+}
+
+pub fn map_ytdlp_error(stderr: &str) -> AppError {
+    let lower = stderr.to_lowercase();
+    if lower.contains("private video") || lower.contains("this video is private") {
+        AppError::new(
+            AppErrorCode::PermissionDenied,
+            "This YouTube video is private.",
+        )
+    } else if lower.contains("sign in to confirm your age") || lower.contains("login required") {
+        AppError::new(
+            AppErrorCode::PermissionDenied,
+            "This video requires authentication or age verification.",
+        )
+    } else if lower.contains("geo-restricted")
+        || lower.contains("not available in your country")
+        || lower.contains("blocked in your country")
+    {
+        AppError::new(
+            AppErrorCode::PermissionDenied,
+            "This video is geo-restricted in your region.",
+        )
+    } else if lower.contains("video unavailable") || lower.contains("does not exist") {
+        AppError::new(
+            AppErrorCode::ExtractionFailed,
+            "The requested video was not found or is unavailable.",
+        )
+    } else if lower.contains("requested format is not available") {
+        AppError::new(
+            AppErrorCode::FormatUnavailable,
+            "The requested video or audio format is not available.",
+        )
+    } else if lower.contains("network is unreachable")
+        || lower.contains("timed out")
+        || lower.contains("connection reset")
+    {
+        AppError::new(
+            AppErrorCode::DownloadFailed,
+            "Network connection failed during media download.",
+        )
+    } else {
+        AppError::with_details(
+            AppErrorCode::DownloadFailed,
+            "Media processing failed.",
+            stderr,
+        )
+    }
+}

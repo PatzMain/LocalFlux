@@ -16,18 +16,45 @@ open class BuildTask : DefaultTask() {
 
     @TaskAction
     fun assemble() {
-        val executable = """npm""";
+        val targetName = target ?: "aarch64"
+        val arch = when (targetName) {
+            "aarch64" -> "arm64-v8a"
+            "armv7" -> "armeabi-v7a"
+            "i686" -> "x86"
+            else -> "x86_64"
+        }
+        val rustTarget = when (targetName) {
+            "aarch64" -> "aarch64-linux-android"
+            "armv7" -> "armv7-linux-androideabi"
+            "i686" -> "i686-linux-android"
+            else -> "x86_64-linux-android"
+        }
+        val profile = if (release == true) "release" else "debug"
+
+        val rootDir = File(project.projectDir, rootDirRel ?: "../../../")
+        val soFile = File(rootDir, "target/$rustTarget/$profile/liblocalflux_lib.so")
+        val fallbackSoFile = File(rootDir, "target/$rustTarget/debug/liblocalflux_lib.so")
+        val candidate = if (soFile.exists()) soFile else fallbackSoFile
+        val jniDir = File(project.projectDir, "src/main/jniLibs/$arch")
+        jniDir.mkdirs()
+        val destFile = File(jniDir, "liblocalflux_lib.so")
+
+        if (candidate.exists()) {
+            println("LocalFlux Android Build: Copying precompiled ${candidate.absolutePath} to ${destFile.absolutePath}")
+            candidate.copyTo(destFile, overwrite = true)
+            return
+        }
+
+        val executable = """npm"""
         try {
             runTauriCli(executable)
         } catch (e: Exception) {
             if (Os.isFamily(Os.FAMILY_WINDOWS)) {
-                // Try different Windows-specific extensions
                 val fallbacks = listOf(
-                    "$executable.exe",
                     "$executable.cmd",
                     "$executable.bat",
+                    "$executable.exe",
                 )
-                
                 var lastException: Exception = e
                 for (fallback in fallbacks) {
                     try {
@@ -39,8 +66,12 @@ open class BuildTask : DefaultTask() {
                 }
                 throw lastException
             } else {
-                throw e;
+                throw e
             }
+        }
+
+        if (soFile.exists() && !destFile.exists()) {
+            soFile.copyTo(destFile, overwrite = true)
         }
     }
 
@@ -48,7 +79,7 @@ open class BuildTask : DefaultTask() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val args = listOf("run", "--", "tauri", "android", "android-studio-script");
+        val args = listOf("run", "--", "tauri", "android", "android-studio-script")
 
         project.exec {
             workingDir(File(project.projectDir, rootDirRel))

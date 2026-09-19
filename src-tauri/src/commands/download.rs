@@ -1,0 +1,269 @@
+use crate::errors::{AppError, AppErrorCode};
+use crate::media::binaries::BinaryPaths;
+use crate::media::formats::{DownloadJob, DownloadRequest, JobStatus, RequestedFormat};
+use crate::process::cancellation::CancellationRegistry;
+use crate::process::runner::run_supervised_process;
+use crate::providers::spotify::verify_spotify_download_allowed;
+use crate::providers::youtube::{build_ytdlp_download_args, map_ytdlp_error, normalize_youtube_url};
+use crate::storage::atomic::{atomic_move_or_copy, cleanup_incomplete_files};
+use crate::storage::paths::{resolve_unique_path, sanitize_filename};
+use crate::storage::persistence::StateStore;
+use crate::storage::saf::{get_default_download_directory, verify_write_permission};
+use chrono::Utc;
+use regex::Regex;
+use std::fs;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter};
+
+#[tauri::command]
+pub async fn start_download(
+    app: AppHandle,
+    request: DownloadRequest,
+) -> Result<DownloadJob, AppError> {
+    if request.provider == "spotify" {
+        verify_spotify_download_allowed()?;
+    }
+
+    let normalized_url = if request.provider == "youtube" {
+        normalize_youtube_url(&request.url)?
+    } else {
+        request.url.clone()
+    };
+
+    let target_dir = if let Some(ref dir) = request.output_dir {
+        PathBuf::from(dir)
+    } else {
+        get_default_download_directory()
+    };
+
+    verify_write_permission(&target_dir)?;
+
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let now_str = Utc::now().to_rfc3339();
+
+    let job = DownloadJob {
+        id: job_id.clone(),
+        source_url: normalized_url.clone(),
+        provider: request.provider.clone(),
+        title: format!("Media_{}", &job_id[..8]),
+        requested_format: request.format,
+        quality: request.quality,
+        status: JobStatus::Queued,
+        progress: 0.0,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        speed: "0 B/s".to_string(),
+        eta: "--:--".to_string(),
+        output_path: None,
+        error: None,
+        created_at: now_str,
+        completed_at: None,
+    };
+
+    let store = StateStore::global();
+    store.add_or_update(job.clone())?;
+
+    let token = CancellationRegistry::global().register(&job_id);
+
+    // Scratch directory for atomic processing
+    let scratch_dir = std::env::temp_dir()
+        .join("localflux_scratch")
+        .join(&job_id);
+    let _ = fs::create_dir_all(&scratch_dir);
+
+    let job_id_clone = job_id.clone();
+    let app_clone = app.clone();
+
+    tokio::spawn(async move {
+        let res = execute_download_pipeline(
+            &app_clone,
+            &job_id_clone,
+            &normalized_url,
+            request,
+            &scratch_dir,
+            &target_dir,
+            token,
+        )
+        .await;
+
+        CancellationRegistry::global().unregister(&job_id_clone);
+        cleanup_incomplete_files(&scratch_dir, &job_id_clone);
+        let _ = fs::remove_dir_all(&scratch_dir);
+
+        let store = StateStore::global();
+        if let Some(mut current_job) = store.get_job(&job_id_clone) {
+            match res {
+                Ok(final_path) => {
+                    current_job.status = JobStatus::Completed;
+                    current_job.progress = 100.0;
+                    current_job.output_path = Some(final_path);
+                    current_job.completed_at = Some(Utc::now().to_rfc3339());
+                    current_job.error = None;
+                }
+                Err(err) => {
+                    if err.code == AppErrorCode::Cancelled {
+                        current_job.status = JobStatus::Cancelled;
+                    } else {
+                        current_job.status = JobStatus::Failed;
+                    }
+                    current_job.error = Some(err.message);
+                }
+            }
+            let _ = store.add_or_update(current_job.clone());
+            let _ = app_clone.emit("download-update", &current_job);
+        }
+    });
+
+    Ok(job)
+}
+
+async fn execute_download_pipeline(
+    app: &AppHandle,
+    job_id: &str,
+    url: &str,
+    request: DownloadRequest,
+    scratch_dir: &Path,
+    target_dir: &Path,
+    token: crate::process::cancellation::CancellationToken,
+) -> Result<String, AppError> {
+    let store = StateStore::global();
+    let bins = BinaryPaths::discover();
+
+    // Mark as downloading
+    if let Some(mut job) = store.get_job(job_id) {
+        job.status = JobStatus::Downloading;
+        let _ = store.add_or_update(job.clone());
+        let _ = app.emit("download-update", &job);
+    }
+
+    let out_template = scratch_dir.join("%(title)s.%(ext)s");
+    let out_template_str = out_template.to_string_lossy();
+
+    let args = build_ytdlp_download_args(
+        url,
+        &out_template_str,
+        request.format,
+        request.quality,
+        &bins.ffmpeg,
+    );
+
+    let progress_regex = Regex::new(
+        r"\[download\]\s+([0-9.]+)%\s+of\s+~?([0-9.]+[A-Za-z]+)\s+at\s+([0-9.]+[A-Za-z]+/s)\s+ETA\s+([0-9:]+)",
+    ).unwrap();
+
+    let job_id_for_cb = job_id.to_string();
+    let app_for_cb = app.clone();
+
+    let progress_callback = move |line: String| {
+        if let Some(caps) = progress_regex.captures(&line) {
+            let pct: f32 = caps.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0.0);
+            let speed = caps.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
+            let eta = caps.get(4).map(|m| m.as_str()).unwrap_or("").to_string();
+
+            let store = StateStore::global();
+            if let Some(mut job) = store.get_job(&job_id_for_cb) {
+                job.progress = pct;
+                job.speed = speed;
+                job.eta = eta;
+                if pct >= 99.0 && request.format == RequestedFormat::Mp3 {
+                    job.status = JobStatus::Converting;
+                }
+                let _ = store.add_or_update(job.clone());
+                let _ = app_for_cb.emit("download-update", &job);
+            }
+        }
+    };
+
+    let result = run_supervised_process(
+        &bins.ytdlp,
+        &args,
+        Some(scratch_dir),
+        Some(token),
+        Some(progress_callback),
+    )
+    .await;
+
+    let _output = match result {
+        Ok(out) => out,
+        Err(err) => {
+            if err.code == AppErrorCode::Cancelled {
+                return Err(err);
+            }
+            if let Some(ref details) = err.details {
+                return Err(map_ytdlp_error(details));
+            }
+            return Err(err);
+        }
+    };
+
+    // Find produced file in scratch directory
+    let mut produced_file: Option<PathBuf> = None;
+    let expected_ext = match request.format {
+        RequestedFormat::Mp3 => "mp3",
+        RequestedFormat::Mp4 => "mp4",
+    };
+
+    if let Ok(entries) = fs::read_dir(scratch_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                    if ext.eq_ignore_ascii_case(expected_ext) {
+                        produced_file = Some(path);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let src_file = produced_file.ok_or_else(|| {
+        AppError::new(
+            AppErrorCode::ConversionFailed,
+            "Target media file not produced by converter pipeline",
+        )
+    })?;
+
+    // Update title in job if available from file stem
+    if let Some(mut job) = store.get_job(job_id) {
+        if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {
+            job.title = stem.to_string();
+        }
+        let _ = store.add_or_update(job);
+    }
+
+    let file_name = src_file.file_name().and_then(|n| n.to_str()).unwrap_or("output");
+    let safe_name = sanitize_filename(file_name);
+    let final_dest = resolve_unique_path(&target_dir.join(safe_name));
+
+    atomic_move_or_copy(&src_file, &final_dest)?;
+
+    Ok(final_dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn cancel_download(job_id: String) -> Result<bool, AppError> {
+    let cancelled = CancellationRegistry::global().cancel(&job_id);
+    let store = StateStore::global();
+    if let Some(mut job) = store.get_job(&job_id) {
+        job.status = JobStatus::Cancelled;
+        job.error = Some("Cancelled by user".to_string());
+        let _ = store.add_or_update(job);
+    }
+    Ok(cancelled)
+}
+
+#[tauri::command]
+pub async fn get_active_jobs() -> Result<Vec<DownloadJob>, AppError> {
+    Ok(StateStore::global().get_active())
+}
+
+#[tauri::command]
+pub async fn get_history() -> Result<Vec<DownloadJob>, AppError> {
+    Ok(StateStore::global().get_all())
+}
+
+#[tauri::command]
+pub async fn clear_history(job_id: Option<String>) -> Result<(), AppError> {
+    StateStore::global().clear(job_id.as_deref())
+}
