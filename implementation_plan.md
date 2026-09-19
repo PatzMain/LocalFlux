@@ -137,3 +137,13 @@ LocalFlux/
    - Rust unit tests for process killing, cancellation tokens, path traversal guards, error mapping, state persistence.
    - Integration tests exercising mocked and local media fixtures.
    - Android APK build verification via `npm run android:build`.
+
+6. **100% Local Release Pipeline & In-App APK Updater**:
+   - Unified version synchronization protocol (`scripts/bump-version.mjs`, `CHANGELOG.md`, `npm run version:bump`).
+   - Fast local Android build automation (`build-apk.ps1`) with smart SHA-256 Rust input hashing (`.cache/rust-build-stamp.sha`), flags (`-SkipFrontend`, `-SkipRust`, `-SkipSign`, `-Publish`, `-ForceRust`), zipalign & apksigner keystore signing, and outputs to `dist-apk/`.
+   - Streamed GitHub release publisher (`scripts/publish-release.mjs`) using zero-config `git credential fill`, sha256 checksums markdown table, and half-duplex upload telemetry with backoff retries.
+   - Native Android download & in-place installer bridge in `MainActivity.kt` (`SafBridge` with background download thread, AWS S3 authorization strip rule, `FileProvider` package installer, and install permission management).
+   - Rust updater bridge (`src-tauri/src/commands/updater.rs`) providing cross-platform fallback and testing capabilities.
+   - Frontend React updater in `src/features/updater/` (`updateService.ts`, `useUpdateStore.ts`, `UpdateDialog.tsx`, with `App.tsx` and `SettingsView.tsx` integration).
+   - Unit tests and build-then-test verification.
+

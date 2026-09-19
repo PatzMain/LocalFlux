@@ -39,3 +39,15 @@
   - [x] 5.4 Build & Lint Verification (`npm run build`, `npm run typecheck`, `npm run test`) <!-- id: 5.4 -->
   - [x] 5.5 Android Build Verification (`npm run android:build`) <!-- id: 5.5 -->
   - [x] 5.6 Stage and commit logical step <!-- id: 5.6 -->
+
+- [ ] 6. 100% Local Release Pipeline & In-App APK Updater <!-- id: 6 -->
+  - [x] 6.1 Unified Versioning Sync Protocol (`scripts/bump-version.mjs`, `CHANGELOG.md`, `npm run version:bump`) <!-- id: 6.1 -->
+  - [ ] 6.2 Fast Local Android Build Script (`build-apk.ps1`) with smart Rust hashing, auto-detection, signing, and `npm run build:apk` <!-- id: 6.2 -->
+  - [ ] 6.3 Streamed GitHub Release Publisher (`scripts/publish-release.mjs`) with `git credential fill`, sha256 checksums table, half-duplex upload, and `npm run publish:release` <!-- id: 6.3 -->
+  - [ ] 6.4 Android Native Layer (`AndroidManifest.xml` permissions & `FileProvider`, `MainActivity.kt` with `SafBridge` download thread, S3 header stripping, and package installer) <!-- id: 6.4 -->
+  - [ ] 6.5 Rust Updater Tauri Bridge (`commands/updater.rs`) for cross-platform invocation and testing <!-- id: 6.5 -->
+  - [ ] 6.6 Frontend React In-App Updater (`updateService.ts`, `useUpdateStore.ts`, `UpdateDialog.tsx`, Settings & App integration) <!-- id: 6.6 -->
+  - [ ] 6.7 Automated Unit & Integration Tests for Version Bump, Updater Service, Store, and Rust Commands <!-- id: 6.7 -->
+  - [ ] 6.8 Build, Test, and Local APK Release Verification <!-- id: 6.8 -->
+  - [ ] 6.9 Update `context.md`, `task.md`, and `implementation_plan.md` <!-- id: 6.9 -->
+
