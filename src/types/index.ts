@@ -67,3 +67,31 @@ export interface SystemInfo {
   ytdlp_available: boolean;
   ffmpeg_available: boolean;
 }
+
+export interface DirectoryPreset {
+  id: string;
+  label: string;
+  path: string;
+  sublabel: string;
+}
+
+export const DEFAULT_DIRECTORY_PRESETS: DirectoryPreset[] = [
+  {
+    id: "downloads",
+    label: "Downloads",
+    path: "/storage/emulated/0/Download",
+    sublabel: "Default downloads",
+  },
+  {
+    id: "music",
+    label: "Music",
+    path: "/storage/emulated/0/Music",
+    sublabel: "Audio library",
+  },
+  {
+    id: "movies",
+    label: "Movies",
+    path: "/storage/emulated/0/Movies",
+    sublabel: "Video library",
+  },
+];

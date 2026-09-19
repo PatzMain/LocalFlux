@@ -25,6 +25,14 @@ declare global {
       installApk: (filePath: string) => boolean;
       canInstallPackages: () => boolean;
       openInstallPermissionSettings: () => void;
+      pickDirectory?: () => void;
+      getDirectoryPresets?: () => string;
+      exportToSaf?: (
+        sourceFilePath: string,
+        destinationUriOrPath: string,
+        fileName: string,
+        mimeType: string
+      ) => string;
     };
     onApkDownloadProgress?: (
       bytes: number,
@@ -34,5 +42,7 @@ declare global {
       error: string | null,
       path: string | null
     ) => void;
+    onDirectorySelected?: (displayPath: string, treeUri: string) => void;
+    onDirectorySelectionCancelled?: (error: string | null) => void;
   }
 }
