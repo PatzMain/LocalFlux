@@ -4,10 +4,6 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   calculateNextVersion,
-  updatePackageJson,
-  updateCargoToml,
-  updateTauriConfig,
-  updateChangelog,
   bumpVersion,
 } from '../../../scripts/bump-version.mjs';
 

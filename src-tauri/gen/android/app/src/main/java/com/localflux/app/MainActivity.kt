@@ -28,6 +28,15 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onWebViewCreate(webView: android.webkit.WebView) {
+    super.onWebViewCreate(webView)
+    try {
+      webView.addJavascriptInterface(SafBridge(this, webView), "SafBridge")
+    } catch (e: Exception) {
+      e.printStackTrace()
+    }
+  }
+
   override fun onDestroy() {
     try {
       nativeEmergencyCleanup()

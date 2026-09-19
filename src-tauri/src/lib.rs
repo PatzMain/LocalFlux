@@ -41,6 +41,10 @@ pub fn run() {
             select_download_directory,
             emergency_cleanup,
             get_system_info,
+            get_app_version,
+            parse_update_info,
+            check_strip_s3_auth,
+            install_update,
         ])
         .setup(|_app| {
             log::info!("LocalFlux application initialized.");

@@ -3,15 +3,29 @@ import {
   CheckCircle2,
   Folder,
   Trash2,
+  RefreshCw,
+  Key,
+  ArrowUpCircle,
 } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useUpdateStore, CURRENT_APP_VERSION } from "../updater";
 import { invoke } from "@tauri-apps/api/core";
 
 export const SettingsView: React.FC = () => {
   const { settings, systemInfo, fetchSettings, updateSettings, fetchSystemInfo } =
     useSettingsStore();
+  const {
+    isChecking,
+    hasUpdate,
+    updateInfo,
+    githubToken,
+    setGithubToken,
+    check: checkUpdates,
+    openDialog,
+    statusMessage,
+  } = useUpdateStore();
 
   useEffect(() => {
     fetchSettings();
@@ -182,6 +196,77 @@ export const SettingsView: React.FC = () => {
               <Badge variant="neutral" className="gap-1">
                 Embedded Native
               </Badge>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* App Updates & GitHub Releases */}
+      <div className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          In-App Updates & Releases
+        </h3>
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-4 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Installed Version</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono font-semibold text-slate-200">
+                v{CURRENT_APP_VERSION}
+              </span>
+              {hasUpdate && updateInfo && (
+                <button type="button" onClick={openDialog} className="cursor-pointer">
+                  <Badge variant="primary">
+                    v{updateInfo.version} Available
+                  </Badge>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
+            <label className="text-slate-300 font-medium flex items-center gap-1.5">
+              <Key className="w-3.5 h-3.5 text-slate-400" />
+              GitHub Token (Optional for Private Repos)
+            </label>
+            <input
+              type="password"
+              value={githubToken}
+              onChange={(e) => setGithubToken(e.target.value)}
+              placeholder="ghp_... (PAT for private repo updates)"
+              className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 font-mono text-slate-300 focus:outline-none focus:border-blue-500/50"
+            />
+            <p className="text-[11px] text-slate-500">
+              Only required if downloading release APKs from a private repository.
+            </p>
+          </div>
+
+          {statusMessage && (
+            <div className="text-[11px] text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-xl p-2.5">
+              {statusMessage}
+            </div>
+          )}
+
+          <div className="pt-2 flex gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => checkUpdates(true)}
+              disabled={isChecking}
+              className="flex-1 gap-1.5 text-xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isChecking ? "animate-spin" : ""}`} />
+              {isChecking ? "Checking..." : "Check for Updates"}
+            </Button>
+            {hasUpdate && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={openDialog}
+                className="gap-1.5 text-xs font-semibold"
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                View Update
+              </Button>
             )}
           </div>
         </div>

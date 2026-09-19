@@ -17,6 +17,13 @@ app/build/
 *.apk
 *.aab
 
+# Release pipeline & local cache
+.cache/
+.keystore/
+*.keystore
+*.jks
+dist-apk/
+
 # Local environment
 .env
 .env.local

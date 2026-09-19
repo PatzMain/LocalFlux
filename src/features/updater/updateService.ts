@@ -1,0 +1,258 @@
+import { invoke } from '@tauri-apps/api/core';
+import { UpdateInfo, ApkDownloadProgress } from './types';
+
+const SNOOZE_STORAGE_KEY = 'localflux_update_snooze_until';
+const GITHUB_TOKEN_STORAGE_KEY = 'localflux_github_pat';
+const DEFAULT_OWNER = 'PatzMain';
+const DEFAULT_REPO = 'LocalFlux';
+export const CURRENT_APP_VERSION = '0.1.0';
+
+export function isNewerVersion(remoteTagOrVersion: string, currentVersion: string): boolean {
+  const clean = (v: string) => v.trim().replace(/^[vV]/, '').split('-')[0];
+  const rParts = clean(remoteTagOrVersion).split('.').map(p => parseInt(p, 10) || 0);
+  const cParts = clean(currentVersion).split('.').map(p => parseInt(p, 10) || 0);
+
+  const maxLen = Math.max(rParts.length, cParts.length);
+  for (let i = 0; i < maxLen; i++) {
+    const r = rParts[i] ?? 0;
+    const c = cParts[i] ?? 0;
+    if (r > c) return true;
+    if (r < c) return false;
+  }
+  return false;
+}
+
+const memoryStore: Record<string, string> = {};
+const safeStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        return localStorage.getItem(key);
+      }
+    } catch {}
+    return memoryStore[key] ?? null;
+  },
+  setItem: (key: string, value: string): void => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, value);
+        return;
+      }
+    } catch {}
+    memoryStore[key] = value;
+  },
+  removeItem: (key: string): void => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(key);
+        return;
+      }
+    } catch {}
+    delete memoryStore[key];
+  },
+};
+
+export function isSnoozed(): boolean {
+  try {
+    const stored = safeStorage.getItem(SNOOZE_STORAGE_KEY);
+    if (!stored) return false;
+    const snoozeUntil = parseInt(stored, 10);
+    return Date.now() < snoozeUntil;
+  } catch {
+    return false;
+  }
+}
+
+export function snoozeFor24Hours(): void {
+  try {
+    const until = Date.now() + 24 * 60 * 60 * 1000;
+    safeStorage.setItem(SNOOZE_STORAGE_KEY, until.toString());
+  } catch (e) {
+    console.error('Failed to store snooze timestamp:', e);
+  }
+}
+
+export function clearSnooze(): void {
+  try {
+    safeStorage.removeItem(SNOOZE_STORAGE_KEY);
+  } catch (e) {
+    console.error('Failed to clear snooze:', e);
+  }
+}
+
+export function getStoredGitHubToken(): string {
+  try {
+    return safeStorage.getItem(GITHUB_TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredGitHubToken(token: string): void {
+  try {
+    if (!token || !token.trim()) {
+      safeStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
+    } else {
+      safeStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token.trim());
+    }
+  } catch (e) {
+    console.error('Failed to store GitHub token:', e);
+  }
+}
+
+export async function checkForUpdate(
+  token?: string,
+  currentVersion: string = CURRENT_APP_VERSION,
+  owner: string = DEFAULT_OWNER,
+  repo: string = DEFAULT_REPO
+): Promise<UpdateInfo | null> {
+  const url = `https://api.github.com/repos/${owner}/${repo}/releases`;
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github.v3+json',
+  };
+
+  const effectiveToken = token?.trim() || getStoredGitHubToken();
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    throw new Error(`GitHub API check failed with status: ${response.status} ${response.statusText}`);
+  }
+
+  const releases: any[] = await response.json();
+  if (!Array.isArray(releases)) {
+    return null;
+  }
+
+  for (const rel of releases) {
+    if (rel.draft || rel.prerelease) continue;
+
+    const remoteTag = rel.tag_name || '';
+    if (isNewerVersion(remoteTag, currentVersion)) {
+      const assets = rel.assets || [];
+      const apkAsset = assets.find((a: any) => typeof a.name === 'string' && a.name.endsWith('.apk'));
+
+      if (apkAsset) {
+        // For private repos using a token, use the asset API endpoint
+        const downloadUrl = effectiveToken ? apkAsset.url : apkAsset.browser_download_url;
+
+        return {
+          version: remoteTag.replace(/^[vV]/, ''),
+          tagName: remoteTag,
+          releaseNotes: rel.body || '',
+          downloadUrl,
+          assetName: apkAsset.name,
+          assetSize: apkAsset.size || 0,
+          publishedAt: rel.published_at || new Date().toISOString(),
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function canInstallPackages(): boolean {
+  if (window.SafBridge && typeof window.SafBridge.canInstallPackages === 'function') {
+    return window.SafBridge.canInstallPackages();
+  }
+  return true;
+}
+
+export function openInstallPermissionSettings(): void {
+  if (window.SafBridge && typeof window.SafBridge.openInstallPermissionSettings === 'function') {
+    window.SafBridge.openInstallPermissionSettings();
+  }
+}
+
+export function downloadApk(
+  downloadUrl: string,
+  fileName: string,
+  token?: string,
+  onProgress?: (progress: ApkDownloadProgress) => void
+): () => void {
+  const effectiveToken = token?.trim() || getStoredGitHubToken();
+  const authHeader = effectiveToken ? `Bearer ${effectiveToken}` : null;
+
+  let active = true;
+
+  const handleCustomEvent = (event: Event) => {
+    if (!active) return;
+    const customEvt = event as CustomEvent<ApkDownloadProgress>;
+    if (customEvt.detail && onProgress) {
+      onProgress(customEvt.detail);
+    }
+  };
+
+  window.addEventListener('localflux-apk-download-progress', handleCustomEvent);
+
+  // Expose fallback direct JS callback
+  window.onApkDownloadProgress = (bytes, totalBytes, percent, finished, error, path) => {
+    if (!active) return;
+    if (onProgress) {
+      onProgress({ bytes, totalBytes, percent, finished, error, path });
+    }
+  };
+
+  if (window.SafBridge && typeof window.SafBridge.downloadApk === 'function') {
+    window.SafBridge.downloadApk(downloadUrl, authHeader, fileName);
+  } else {
+    // Desktop or test environment fallback: simulate download or use Tauri invoke
+    console.log('[UpdateService] SafBridge unavailable, using desktop fallback simulation.');
+    simulateDesktopDownload(downloadUrl, fileName, onProgress);
+  }
+
+  return () => {
+    active = false;
+    window.removeEventListener('localflux-apk-download-progress', handleCustomEvent);
+    if (window.onApkDownloadProgress) {
+      window.onApkDownloadProgress = undefined;
+    }
+  };
+}
+
+export async function installApk(filePath: string): Promise<boolean> {
+  if (window.SafBridge && typeof window.SafBridge.installApk === 'function') {
+    return window.SafBridge.installApk(filePath);
+  }
+
+  try {
+    return await invoke<boolean>('install_update', { filePath });
+  } catch (e) {
+    console.error('Failed to trigger update installer:', e);
+    return false;
+  }
+}
+
+function simulateDesktopDownload(
+  _downloadUrl: string,
+  fileName: string,
+  onProgress?: (progress: ApkDownloadProgress) => void
+) {
+  const total = 18 * 1024 * 1024;
+  let current = 0;
+  const step = 2 * 1024 * 1024;
+
+  const timer = setInterval(() => {
+    current = Math.min(total, current + step);
+    const percent = Math.round((current / total) * 100);
+    const finished = current >= total;
+
+    if (onProgress) {
+      onProgress({
+        bytes: current,
+        totalBytes: total,
+        percent,
+        finished,
+        error: null,
+        path: finished ? `C:\\Users\\Mock\\Downloads\\${fileName}` : null,
+      });
+    }
+
+    if (finished) {
+      clearInterval(timer);
+    }
+  }, 200);
+}

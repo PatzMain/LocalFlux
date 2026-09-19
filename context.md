@@ -14,11 +14,13 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 src/
   types/
     index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings
+    scripts.d.ts        # Declarations for release pipeline scripts
   features/
     converter/          # URL input, auto-detection, preview, format/quality controls
     downloads/          # Active downloads queue with progress, speed, ETA, cancel
     history/            # Download history with open/remove/clear
-    settings/           # Storage directory, concurrency, diagnostics, emergency cleanup
+    settings/           # Storage directory, concurrency, diagnostics, emergency cleanup, updater settings
+    updater/            # In-app updater: updateService, useUpdateStore, UpdateDialog
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
     registry.ts         # ProviderRegistry (youtube, spotify, direct)
@@ -38,7 +40,7 @@ src/
 
 src-tauri/
   src/
-    commands/           # Tauri commands: resolve_media, start_download, cancel_download, etc.
+    commands/           # Tauri commands: download, media, storage, system, updater
     providers/          # YouTube, Spotify, and Direct providers in Rust
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
@@ -50,13 +52,22 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # JNI emergency cleanup and lifecycle hooks
+      MainActivity.kt                 # JNI cleanup, lifecycle hooks, and SafBridge registration
+      SafBridge.kt                    # Native Android download thread, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
-```
+
+scripts/
+  bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
+  publish-release.mjs   # Streamed GitHub release publisher with git credential fill, checksums table, and telemetry
+
+build-apk.ps1           # Fast local build script (<60s) with smart SHA-256 Rust input hashing, zipalign & apksigner
 
 ## Available Commands & Verification
 - `npm run dev`: Starts local Vite development server.
 - `npm run build`: Compiles TypeScript and packages production Vite assets.
+- `npm run build:apk`: Builds, optimizes, zip-aligns, and signs release APK in `dist-apk/` (~45s).
+- `npm run publish:release`: Publishes signed release APK to GitHub with telemetry and verified checksums table.
+- `npm run version:bump <patch|minor|major>`: Atomically updates version across all project configurations and changelog.
 - `npm run test`: Executes Vitest suite + Rust Cargo test suite.
 - `npm run test:unit`: Executes TypeScript unit tests.
 - `npm run test:integration`: Executes TypeScript integration pipeline tests.
