@@ -1,11 +1,14 @@
 package com.localflux.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
   companion object {
+    const val REQUEST_CODE_OPEN_DOCUMENT_TREE = 4201
+
     init {
       try {
         System.loadLibrary("localflux_lib")
@@ -17,6 +20,8 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     external fun nativeEmergencyCleanup()
   }
+
+  private var safBridge: SafBridge? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -31,9 +36,49 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: android.webkit.WebView) {
     super.onWebViewCreate(webView)
     try {
-      webView.addJavascriptInterface(SafBridge(this, webView), "SafBridge")
+      val bridge = SafBridge(this, webView)
+      safBridge = bridge
+      webView.addJavascriptInterface(bridge, "SafBridge")
     } catch (e: Exception) {
       e.printStackTrace()
+    }
+  }
+
+  fun launchOpenDocumentTree() {
+    runOnUiThread {
+      try {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+          addFlags(
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+          )
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, REQUEST_CODE_OPEN_DOCUMENT_TREE)
+      } catch (e: Exception) {
+        e.printStackTrace()
+        safBridge?.onDirectorySelectionCancelled("Failed to launch folder picker: ${e.message}")
+      }
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == REQUEST_CODE_OPEN_DOCUMENT_TREE) {
+      if (resultCode == android.app.Activity.RESULT_OK && data?.data != null) {
+        val treeUri: Uri = data.data!!
+        val takeFlags: Int = (data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        try {
+          contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+        } catch (e: Exception) {
+          e.printStackTrace()
+        }
+        safBridge?.onDirectorySelected(treeUri)
+      } else {
+        safBridge?.onDirectorySelectionCancelled(null)
+      }
     }
   }
 

@@ -39,6 +39,157 @@ class SafBridge(
     }
 
     @JavascriptInterface
+    fun pickDirectory() {
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.launchOpenDocumentTree()
+        }
+    }
+
+    @JavascriptInterface
+    fun getDirectoryPresets(): String {
+        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)?.absolutePath
+            ?: "/storage/emulated/0/Download"
+        val music = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)?.absolutePath
+            ?: "/storage/emulated/0/Music"
+        val movies = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)?.absolutePath
+            ?: "/storage/emulated/0/Movies"
+
+        val array = org.json.JSONArray().apply {
+            put(JSONObject().apply {
+                put("id", "downloads")
+                put("label", "Downloads")
+                put("path", downloads)
+                put("sublabel", "Default downloads")
+            })
+            put(JSONObject().apply {
+                put("id", "music")
+                put("label", "Music")
+                put("path", music)
+                put("sublabel", "Audio library")
+            })
+            put(JSONObject().apply {
+                put("id", "movies")
+                put("label", "Movies")
+                put("path", movies)
+                put("sublabel", "Video library")
+            })
+        }
+        return array.toString()
+    }
+
+    fun onDirectorySelected(treeUri: Uri) {
+        val displayPath = formatDisplayPath(treeUri)
+        val uriStr = treeUri.toString()
+        activity.runOnUiThread {
+            val pathJs = JSONObject.quote(displayPath)
+            val uriJs = JSONObject.quote(uriStr)
+
+            val script = "window.onDirectorySelected && window.onDirectorySelected($pathJs, $uriJs);"
+            webView.evaluateJavascript(script, null)
+
+            val eventScript = """
+                (function() {
+                    try {
+                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', {
+                            detail: { path: $pathJs, uri: $uriJs, cancelled: false }
+                        }));
+                    } catch (e) {
+                        console.error('Error dispatching directory selected event', e);
+                    }
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(eventScript, null)
+        }
+    }
+
+    fun onDirectorySelectionCancelled(error: String? = null) {
+        activity.runOnUiThread {
+            val errorJs = if (error != null) JSONObject.quote(error) else "null"
+            val script = "window.onDirectorySelectionCancelled && window.onDirectorySelectionCancelled($errorJs);"
+            webView.evaluateJavascript(script, null)
+
+            val eventScript = """
+                (function() {
+                    try {
+                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', {
+                            detail: { cancelled: true, error: $errorJs }
+                        }));
+                    } catch (e) {
+                        console.error('Error dispatching directory cancelled event', e);
+                    }
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(eventScript, null)
+        }
+    }
+
+    private fun formatDisplayPath(uri: Uri): String {
+        val path = uri.path ?: uri.toString()
+        val decoded = Uri.decode(path)
+        if (decoded.contains("primary:")) {
+            val sub = decoded.substringAfter("primary:").trim('/')
+            return if (sub.isEmpty()) "Internal Storage" else "Internal Storage > $sub"
+        }
+        if (decoded.contains(":")) {
+            val parts = decoded.split(":")
+            if (parts.size >= 2) {
+                val volume = parts[0].substringAfterLast('/')
+                val sub = parts[1].trim('/')
+                return if (sub.isEmpty()) volume else "$volume > $sub"
+            }
+        }
+        return decoded.substringAfterLast('/').ifEmpty { uri.toString() }
+    }
+
+    @JavascriptInterface
+    fun exportToSaf(sourceFilePath: String, destinationUriOrPath: String, fileName: String, mimeType: String): String {
+        val src = File(sourceFilePath)
+        if (!src.exists()) {
+            throw IOException("Source file does not exist: $sourceFilePath")
+        }
+
+        if (destinationUriOrPath.startsWith("content://")) {
+            val treeUri = Uri.parse(destinationUriOrPath)
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+            val newDocUri = android.provider.DocumentsContract.createDocument(
+                activity.contentResolver,
+                parentDocUri,
+                mimeType,
+                fileName
+            ) ?: throw IOException("Failed to create document in SAF folder")
+
+            activity.contentResolver.openOutputStream(newDocUri)?.use { out ->
+                src.inputStream().use { input ->
+                    input.copyTo(out)
+                }
+            } ?: throw IOException("Failed to open output stream for SAF document")
+
+            return newDocUri.toString()
+        } else {
+            val dir = File(destinationUriOrPath)
+            if (!dir.exists()) {
+                dir.mkdirs()
+            }
+
+            var targetFile = File(dir, fileName)
+            var counter = 1
+            val dotIdx = fileName.lastIndexOf('.')
+            val baseName = if (dotIdx > 0) fileName.substring(0, dotIdx) else fileName
+            val ext = if (dotIdx > 0) fileName.substring(dotIdx) else ""
+
+            while (targetFile.exists()) {
+                targetFile = File(dir, "$baseName ($counter)$ext")
+                counter++
+            }
+
+            src.copyTo(targetFile, overwrite = false)
+            return targetFile.absolutePath
+        }
+    }
+
+    @JavascriptInterface
     fun openInstallPermissionSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
