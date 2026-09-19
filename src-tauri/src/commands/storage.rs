@@ -77,8 +77,71 @@ pub async fn save_settings(settings: AppSettings) -> Result<(), AppError> {
 }
 
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DirectoryPreset {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub sublabel: String,
+}
+
+pub fn get_default_presets() -> Vec<DirectoryPreset> {
+    #[cfg(target_os = "android")]
+    {
+        vec![
+            DirectoryPreset {
+                id: "downloads".to_string(),
+                label: "Downloads".to_string(),
+                path: "/storage/emulated/0/Download".to_string(),
+                sublabel: "Default downloads".to_string(),
+            },
+            DirectoryPreset {
+                id: "music".to_string(),
+                label: "Music".to_string(),
+                path: "/storage/emulated/0/Music".to_string(),
+                sublabel: "Audio library".to_string(),
+            },
+            DirectoryPreset {
+                id: "movies".to_string(),
+                label: "Movies".to_string(),
+                path: "/storage/emulated/0/Movies".to_string(),
+                sublabel: "Video library".to_string(),
+            },
+        ]
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let default_dl = get_default_download_directory();
+        let parent = default_dl.parent().unwrap_or(&default_dl);
+        vec![
+            DirectoryPreset {
+                id: "downloads".to_string(),
+                label: "Downloads".to_string(),
+                path: default_dl.to_string_lossy().to_string(),
+                sublabel: "Default downloads".to_string(),
+            },
+            DirectoryPreset {
+                id: "music".to_string(),
+                label: "Music".to_string(),
+                path: parent.join("Music").to_string_lossy().to_string(),
+                sublabel: "Audio library".to_string(),
+            },
+            DirectoryPreset {
+                id: "movies".to_string(),
+                label: "Videos".to_string(),
+                path: parent.join("Videos").to_string_lossy().to_string(),
+                sublabel: "Video library".to_string(),
+            },
+        ]
+    }
+}
+
+#[tauri::command]
+pub async fn get_directory_presets() -> Result<Vec<DirectoryPreset>, AppError> {
+    Ok(get_default_presets())
+}
+
 #[tauri::command]
 pub async fn select_download_directory() -> Result<Option<String>, AppError> {
-    // Return current or default directory for now, dialog plugin can be invoked on frontend
     Ok(Some(get_default_download_directory().to_string_lossy().to_string()))
 }

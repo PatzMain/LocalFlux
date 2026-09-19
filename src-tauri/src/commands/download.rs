@@ -48,9 +48,23 @@ pub async fn start_download(
     };
 
     let target_dir = if let Some(ref dir) = request.output_dir {
-        PathBuf::from(dir)
+        if !dir.trim().is_empty() {
+            PathBuf::from(dir)
+        } else {
+            let saved = crate::commands::storage::SettingsStore::global().get().download_directory;
+            if !saved.trim().is_empty() {
+                PathBuf::from(saved)
+            } else {
+                get_default_download_directory()
+            }
+        }
     } else {
-        get_default_download_directory()
+        let saved = crate::commands::storage::SettingsStore::global().get().download_directory;
+        if !saved.trim().is_empty() {
+            PathBuf::from(saved)
+        } else {
+            get_default_download_directory()
+        }
     };
 
     verify_write_permission(&target_dir)?;

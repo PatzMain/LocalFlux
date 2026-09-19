@@ -39,6 +39,7 @@ pub fn run() {
             get_settings,
             save_settings,
             select_download_directory,
+            get_directory_presets,
             emergency_cleanup,
             get_system_info,
             get_app_version,
