@@ -16,10 +16,10 @@ src/
     index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings
     scripts.d.ts        # Declarations for release pipeline scripts
   features/
-    converter/          # URL input, auto-detection, preview, format/quality controls
+    converter/          # URL input, auto-detection, preview, format/quality controls, custom save location & presets
     downloads/          # Active downloads queue with progress, speed, ETA, cancel
     history/            # Download history with open/remove/clear
-    settings/           # Storage directory, concurrency, diagnostics, emergency cleanup, updater settings
+    settings/           # Storage directory (SAF folder picker + presets), concurrency, diagnostics, emergency cleanup, updater settings
     updater/            # In-app updater: updateService, useUpdateStore, UpdateDialog
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
@@ -32,7 +32,7 @@ src/
     layout/             # Header, Navigation
   stores/
     downloadStore.ts    # Zustand store with live Tauri event subscriptions
-    settingsStore.ts    # Settings store
+    settingsStore.ts    # Settings store with presets, custom path, SAF directory picker
   utils/
     formatters.ts       # Duration, bytes, date formatting
     ipc.ts              # Resilient IPC abstraction (Tauri native bridge + browser dev simulation)
@@ -41,11 +41,11 @@ src/
 
 src-tauri/
   src/
-    commands/           # Tauri commands: download, media, storage, system, updater
+    commands/           # Tauri commands: download (per-job output_dir), media, storage (presets), system, updater
     providers/          # YouTube, Spotify, and Direct providers in Rust
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
-    storage/            # Path validation, collision avoidance, atomic moves, persistence
+    storage/            # Path validation, collision avoidance (Song (1).mp3), atomic moves, persistence
     lifecycle/          # Task killer, emergency cleanup, Android JNI hook (onTaskRemoved)
     errors.rs           # Structured errors (INVALID_URL, UNSUPPORTED_PROVIDER, etc.)
     lib.rs              # Tauri initialization, command registration, panic hook
@@ -53,8 +53,8 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # JNI cleanup, lifecycle hooks, and SafBridge registration
-      SafBridge.kt                    # Native Android download thread, S3 strip rule, and FileProvider installer
+      MainActivity.kt                 # JNI cleanup, lifecycle hooks, SafBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
+      SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
 
 scripts/
