@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from "react";
 import {
   AlertCircle,
+  Check,
   Clock,
   Download,
   FileAudio,
   FileVideo,
+  Folder,
+  FolderOpen,
   Info,
   Loader2,
   Sparkles,
@@ -16,6 +19,7 @@ import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
 import { MediaFormatType, MediaInfo, MediaQuality } from "../../types";
 import { useDownloadStore } from "../../stores/downloadStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -25,6 +29,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   onDownloadStarted,
 }) => {
   const { startDownload } = useDownloadStore();
+  const { settings, presets, fetchSettings, fetchPresets, pickDirectory } = useSettingsStore();
 
   const [url, setUrl] = useState("");
   const [detectedProvider, setDetectedProvider] = useState<string | null>(null);
@@ -33,7 +38,26 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<MediaFormatType>("mp4");
   const [quality, setQuality] = useState<MediaQuality>("best");
+  const [selectedDir, setSelectedDir] = useState<string>("");
   const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    fetchSettings();
+    fetchPresets();
+  }, [fetchSettings, fetchPresets]);
+
+  useEffect(() => {
+    if (!selectedDir && settings.download_directory) {
+      setSelectedDir(settings.download_directory);
+    }
+  }, [settings.download_directory, selectedDir]);
+
+  const handleBrowseDir = async () => {
+    const picked = await pickDirectory();
+    if (picked) {
+      setSelectedDir(picked);
+    }
+  };
 
   // Auto-detect provider as user types or pastes
   useEffect(() => {
@@ -101,6 +125,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
         provider: provider.id,
         format,
         quality,
+        output_dir: selectedDir || settings.download_directory || undefined,
       });
 
 
@@ -318,6 +343,52 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               <option value="medium">Medium (720p / 192kbps)</option>
               <option value="low">Low (480p / 128kbps)</option>
             </select>
+          </div>
+
+          {/* Destination Folder Selector */}
+          <div className="space-y-2 pt-1 border-t border-slate-800/60">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                <Folder className="w-3.5 h-3.5 text-blue-400" />
+                Save Location
+              </label>
+              <button
+                type="button"
+                onClick={handleBrowseDir}
+                className="text-[11px] font-medium text-blue-400 hover:text-blue-300 flex items-center gap-1"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Browse...
+              </button>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {presets.map((preset) => {
+                const isSelected =
+                  (selectedDir || settings.download_directory) === preset.path;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSelectedDir(preset.path)}
+                    className={`text-xs py-2 px-1.5 rounded-xl border text-center transition flex items-center justify-center gap-1 font-medium ${
+                      isSelected
+                        ? "bg-blue-600/20 border-blue-500 text-blue-300 shadow-sm shadow-blue-500/10"
+                        : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3 h-3 text-blue-400 flex-shrink-0" />}
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Current Path Label */}
+            <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-300 truncate">
+              {selectedDir || settings.download_directory || "Default Downloads"}
+            </div>
           </div>
 
           {/* Download Button */}

@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import {
   CheckCircle2,
   Folder,
+  FolderOpen,
   Trash2,
   RefreshCw,
   Key,
@@ -14,8 +15,17 @@ import { useUpdateStore, CURRENT_APP_VERSION } from "../updater";
 import { safeInvoke } from "../../utils/ipc";
 
 export const SettingsView: React.FC = () => {
-  const { settings, systemInfo, fetchSettings, updateSettings, fetchSystemInfo } =
-    useSettingsStore();
+  const {
+    settings,
+    presets,
+    systemInfo,
+    fetchSettings,
+    fetchPresets,
+    setDownloadDirectory,
+    pickDirectory,
+    updateSettings,
+    fetchSystemInfo,
+  } = useSettingsStore();
   const {
     isChecking,
     hasUpdate,
@@ -29,36 +39,13 @@ export const SettingsView: React.FC = () => {
 
   useEffect(() => {
     fetchSettings();
+    fetchPresets();
     fetchSystemInfo();
-  }, [fetchSettings, fetchSystemInfo]);
+  }, [fetchSettings, fetchPresets, fetchSystemInfo]);
 
   const handleDirectorySelect = async () => {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const chosen = await open({
-        directory: true,
-        multiple: false,
-        defaultPath: settings.download_directory || undefined,
-        title: "Select Download Directory",
-      });
-      if (chosen && typeof chosen === "string") {
-        await updateSettings({ ...settings, download_directory: chosen });
-        return;
-      }
-    } catch (e) {
-      console.warn("Native folder dialog unavailable, attempting backend fallback:", e);
-    }
-
-    try {
-      const selected = await safeInvoke<string | null>("select_download_directory");
-      if (selected) {
-        await updateSettings({ ...settings, download_directory: selected });
-      }
-    } catch (e) {
-      console.warn("Folder picker error:", e);
-    }
+    await pickDirectory();
   };
-
 
   const handleEmergencyCleanup = async () => {
     try {
@@ -73,13 +60,14 @@ export const SettingsView: React.FC = () => {
     <div className="p-4 max-w-md mx-auto space-y-5 pb-24">
       {/* Storage Settings */}
       <div className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Storage & SAF Location
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <Folder className="w-3.5 h-3.5 text-blue-400" />
+          Default Download Location
         </h3>
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
-          <div className="space-y-1">
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3.5">
+          <div className="space-y-1.5">
             <label className="text-xs text-slate-300 font-medium">
-              Destination Directory
+              Target Folder
             </label>
             <div className="flex gap-2">
               <input
@@ -92,12 +80,39 @@ export const SettingsView: React.FC = () => {
                 variant="secondary"
                 size="sm"
                 onClick={handleDirectorySelect}
-                className="flex-shrink-0"
+                className="flex-shrink-0 gap-1.5"
               >
-                <Folder className="w-4 h-4" />
+                <FolderOpen className="w-4 h-4" />
+                Browse
               </Button>
             </div>
           </div>
+
+          {/* Quick Presets */}
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-medium text-slate-400">Quick Presets:</span>
+            <div className="grid grid-cols-3 gap-2">
+              {presets.map((preset) => {
+                const isActive = settings.download_directory === preset.path;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setDownloadDirectory(preset.path, preset.id)}
+                    className={`text-xs py-2 px-2 rounded-xl border text-center transition flex flex-col items-center justify-center gap-0.5 ${
+                      isActive
+                        ? "bg-blue-600/20 border-blue-500 text-blue-300 font-semibold shadow-sm shadow-blue-500/10"
+                        : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <span>{preset.label}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">{preset.sublabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <p className="text-[11px] text-slate-500">
             Files are saved locally on the Android device via Storage Access
             Framework / user downloads.
