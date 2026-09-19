@@ -36,6 +36,21 @@ pub fn atomic_move_or_copy(src: &Path, dst: &Path) -> Result<(), AppError> {
 
     if let Err(e) = fs::copy(src, &temp_dst) {
         let _ = fs::remove_file(&temp_dst);
+        let msg = e.to_string().to_lowercase();
+        if e.kind() == std::io::ErrorKind::StorageFull
+            || e.raw_os_error() == Some(28)
+            || msg.contains("space")
+            || msg.contains("full")
+        {
+            return Err(AppError::insufficient_storage(format!(
+                "Insufficient storage space while saving file: {e}"
+            )));
+        }
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            return Err(AppError::permission_denied(format!(
+                "Permission denied while saving file to destination: {e}"
+            )));
+        }
         return Err(AppError::new(
             AppErrorCode::DownloadFailed,
             format!("Failed to copy to destination: {e}"),
@@ -44,6 +59,21 @@ pub fn atomic_move_or_copy(src: &Path, dst: &Path) -> Result<(), AppError> {
 
     if let Err(e) = fs::rename(&temp_dst, dst) {
         let _ = fs::remove_file(&temp_dst);
+        let msg = e.to_string().to_lowercase();
+        if e.kind() == std::io::ErrorKind::StorageFull
+            || e.raw_os_error() == Some(28)
+            || msg.contains("space")
+            || msg.contains("full")
+        {
+            return Err(AppError::insufficient_storage(format!(
+                "Insufficient storage space while finalizing file: {e}"
+            )));
+        }
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            return Err(AppError::permission_denied(format!(
+                "Permission denied while finalizing file: {e}"
+            )));
+        }
         return Err(AppError::new(
             AppErrorCode::DownloadFailed,
             format!("Failed to finalize destination file: {e}"),

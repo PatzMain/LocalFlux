@@ -41,12 +41,13 @@ src-tauri/
     commands/           # Tauri commands: resolve_media, start_download, cancel_download, etc.
     providers/          # YouTube, Spotify, and Direct providers in Rust
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
-    process/            # Argv runner, process group supervision (Job Object/PGID), cancellation
+    process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
     storage/            # Path validation, collision avoidance, atomic moves, persistence
     lifecycle/          # Task killer, emergency cleanup, Android JNI hook (onTaskRemoved)
     errors.rs           # Structured errors (INVALID_URL, UNSUPPORTED_PROVIDER, etc.)
     lib.rs              # Tauri initialization, command registration, panic hook
     main.rs             # Windows/desktop entry point
+  binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
       MainActivity.kt                 # JNI emergency cleanup and lifecycle hooks

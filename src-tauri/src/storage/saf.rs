@@ -37,10 +37,22 @@ fn dirs_next() -> Option<PathBuf> {
 pub fn verify_write_permission(path: &Path) -> Result<(), AppError> {
     if !path.exists() {
         std::fs::create_dir_all(path).map_err(|e| {
-            AppError::new(
-                AppErrorCode::PermissionDenied,
-                format!("Failed to create directory {}: {e}", path.display()),
-            )
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                AppError::permission_denied(format!(
+                    "Permission denied creating directory {}: {e}",
+                    path.display()
+                ))
+            } else if e.kind() == std::io::ErrorKind::StorageFull || e.raw_os_error() == Some(28) {
+                AppError::insufficient_storage(format!(
+                    "Insufficient storage space creating directory {}: {e}",
+                    path.display()
+                ))
+            } else {
+                AppError::new(
+                    AppErrorCode::PermissionDenied,
+                    format!("Failed to create directory {}: {e}", path.display()),
+                )
+            }
         })?;
     }
 
@@ -50,9 +62,53 @@ pub fn verify_write_permission(path: &Path) -> Result<(), AppError> {
             let _ = std::fs::remove_file(test_file);
             Ok(())
         }
-        Err(e) => Err(AppError::new(
-            AppErrorCode::PermissionDenied,
-            format!("Directory {} is not writable: {e}", path.display()),
-        )),
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::StorageFull || e.raw_os_error() == Some(28) {
+                Err(AppError::insufficient_storage(format!(
+                    "Insufficient storage space in {}: {e}",
+                    path.display()
+                )))
+            } else {
+                Err(AppError::permission_denied(format!(
+                    "Directory {} is not writable (permission revoked or denied): {e}",
+                    path.display()
+                )))
+            }
+        }
     }
 }
+
+pub fn check_available_space(path: &Path, min_bytes: u64) -> Result<(), AppError> {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        let path_to_check = if path.exists() {
+            path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(path).to_path_buf()
+        };
+        if let Ok(c_path) = CString::new(path_to_check.to_string_lossy().as_bytes()) {
+            unsafe {
+                let mut stat: libc::statvfs = std::mem::zeroed();
+                if libc::statvfs(c_path.as_ptr(), &mut stat) == 0 {
+                    let available = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+                    if available > 0 && available < min_bytes {
+                        return Err(AppError::insufficient_storage(format!(
+                            "Insufficient storage: {} MB available, but {} MB required",
+                            available / (1024 * 1024),
+                            min_bytes / (1024 * 1024)
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = (path, min_bytes);
+    }
+
+    Ok(())
+}
+

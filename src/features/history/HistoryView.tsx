@@ -1,9 +1,9 @@
-import React from "react";
 import {
   AlertCircle,
   FileAudio,
   FileVideo,
   History,
+  RotateCw,
   Trash2,
 } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
@@ -12,7 +12,8 @@ import { formatDate } from "../../utils/formatters";
 import { useDownloadStore } from "../../stores/downloadStore";
 
 export const HistoryView: React.FC = () => {
-  const { history, clearHistory } = useDownloadStore();
+  const { history, clearHistory, retryDownload } = useDownloadStore();
+
 
   const completed = history.filter(
     (j) => j.status === "completed" || j.status === "failed" || j.status === "cancelled"
@@ -99,12 +100,23 @@ export const HistoryView: React.FC = () => {
 
               <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
                 <span>{formatDate(job.created_at)}</span>
-                <button
-                  onClick={() => clearHistory(job.id)}
-                  className="text-slate-500 hover:text-rose-400 transition"
-                >
-                  Remove
-                </button>
+                <div className="flex items-center gap-3">
+                  {(job.status === "failed" || job.status === "cancelled") && (
+                    <button
+                      onClick={() => retryDownload(job.id)}
+                      className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 font-medium transition"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      Retry
+                    </button>
+                  )}
+                  <button
+                    onClick={() => clearHistory(job.id)}
+                    className="text-slate-500 hover:text-rose-400 transition"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -113,3 +125,4 @@ export const HistoryView: React.FC = () => {
     </div>
   );
 };
+

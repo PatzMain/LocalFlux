@@ -50,7 +50,10 @@ impl LifecycleManager {
                         let path = entry.path();
                         if path.is_file() {
                             let _ = fs::remove_file(path);
+                        } else if path.is_dir() {
+                            let _ = fs::remove_dir_all(path);
                         }
+
                     }
                 }
             }

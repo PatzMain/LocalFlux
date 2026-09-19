@@ -12,6 +12,7 @@ interface DownloadStore {
   init: () => Promise<void>;
   fetchJobs: () => Promise<void>;
   startDownload: (request: DownloadRequest) => Promise<DownloadJob>;
+  retryDownload: (jobId: string) => Promise<DownloadJob>;
   cancelDownload: (jobId: string) => Promise<void>;
   clearHistory: (jobId?: string) => Promise<void>;
 }
@@ -96,10 +97,26 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   startDownload: async (request: DownloadRequest) => {
     const job = await invoke<DownloadJob>("start_download", { request });
     set((state) => ({
-      activeJobs: [job, ...state.activeJobs],
-      history: [job, ...state.history],
+      activeJobs: [job, ...state.activeJobs.filter((j) => j.id !== job.id)],
+      history: [job, ...state.history.filter((j) => j.id !== job.id)],
     }));
     return job;
+  },
+
+  retryDownload: async (jobId: string) => {
+    const job =
+      get().history.find((j) => j.id === jobId) ||
+      get().activeJobs.find((j) => j.id === jobId);
+    if (!job) {
+      throw new Error(`Job ${jobId} not found`);
+    }
+    const request: DownloadRequest = {
+      url: job.source_url,
+      provider: job.provider,
+      format: job.requested_format,
+      quality: job.quality,
+    };
+    return await get().startDownload(request);
   },
 
   cancelDownload: async (jobId: string) => {
@@ -119,3 +136,4 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     }));
   },
 }));
+

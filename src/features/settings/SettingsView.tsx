@@ -20,6 +20,22 @@ export const SettingsView: React.FC = () => {
 
   const handleDirectorySelect = async () => {
     try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const chosen = await open({
+        directory: true,
+        multiple: false,
+        defaultPath: settings.download_directory || undefined,
+        title: "Select Download Directory",
+      });
+      if (chosen && typeof chosen === "string") {
+        await updateSettings({ ...settings, download_directory: chosen });
+        return;
+      }
+    } catch (e) {
+      console.warn("Native folder dialog unavailable, attempting backend fallback:", e);
+    }
+
+    try {
       const selected = await invoke<string | null>("select_download_directory");
       if (selected) {
         await updateSettings({ ...settings, download_directory: selected });
@@ -28,6 +44,7 @@ export const SettingsView: React.FC = () => {
       console.warn("Folder picker error:", e);
     }
   };
+
 
   const handleEmergencyCleanup = async () => {
     try {

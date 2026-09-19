@@ -15,6 +15,23 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
+fn parse_bytes_from_string(size_str: &str) -> u64 {
+    let s = size_str.trim();
+    let num_part: String = s.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let unit_part: String = s.chars().skip_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let val: f64 = num_part.parse().unwrap_or(0.0);
+    let unit = unit_part.trim().to_lowercase();
+    if unit.contains("gib") || unit.contains("gb") {
+        (val * 1024.0 * 1024.0 * 1024.0) as u64
+    } else if unit.contains("mib") || unit.contains("mb") {
+        (val * 1024.0 * 1024.0) as u64
+    } else if unit.contains("kib") || unit.contains("kb") {
+        (val * 1024.0) as u64
+    } else {
+        val as u64
+    }
+}
+
 #[tauri::command]
 pub async fn start_download(
     app: AppHandle,
@@ -37,6 +54,7 @@ pub async fn start_download(
     };
 
     verify_write_permission(&target_dir)?;
+    crate::storage::saf::check_available_space(&target_dir, 50 * 1024 * 1024)?;
 
     let job_id = uuid::Uuid::new_v4().to_string();
     let now_str = Utc::now().to_rfc3339();
@@ -62,6 +80,7 @@ pub async fn start_download(
 
     let store = StateStore::global();
     store.add_or_update(job.clone())?;
+    let _ = app.emit("download-update", &job);
 
     let token = CancellationRegistry::global().register(&job_id);
 
@@ -75,6 +94,24 @@ pub async fn start_download(
     let app_clone = app.clone();
 
     tokio::spawn(async move {
+        // Controlled concurrency queue: acquire permit before heavy media processing
+        let _permit = crate::process::DownloadQueue::global().acquire().await;
+
+        // Verify job wasn't cancelled while waiting in queue
+        if token.is_cancelled() {
+            CancellationRegistry::global().unregister(&job_id_clone);
+            cleanup_incomplete_files(&scratch_dir, &job_id_clone);
+            let _ = fs::remove_dir_all(&scratch_dir);
+            let store = StateStore::global();
+            if let Some(mut current_job) = store.get_job(&job_id_clone) {
+                current_job.status = JobStatus::Cancelled;
+                current_job.error = Some("Cancelled while queued".to_string());
+                let _ = store.add_or_update(current_job.clone());
+                let _ = app_clone.emit("download-update", &current_job);
+            }
+            return;
+        }
+
         let res = execute_download_pipeline(
             &app_clone,
             &job_id_clone,
@@ -117,6 +154,7 @@ pub async fn start_download(
     Ok(job)
 }
 
+
 async fn execute_download_pipeline(
     app: &AppHandle,
     job_id: &str,
@@ -157,6 +195,7 @@ async fn execute_download_pipeline(
     let progress_callback = move |line: String| {
         if let Some(caps) = progress_regex.captures(&line) {
             let pct: f32 = caps.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0.0);
+            let size_str = caps.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
             let speed = caps.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
             let eta = caps.get(4).map(|m| m.as_str()).unwrap_or("").to_string();
 
@@ -165,6 +204,12 @@ async fn execute_download_pipeline(
                 job.progress = pct;
                 job.speed = speed;
                 job.eta = eta;
+                if job.total_bytes == 0 && !size_str.is_empty() {
+                    job.total_bytes = parse_bytes_from_string(&size_str);
+                }
+                if job.total_bytes > 0 {
+                    job.downloaded_bytes = (job.total_bytes as f64 * (pct as f64 / 100.0)) as u64;
+                }
                 if pct >= 99.0 && request.format == RequestedFormat::Mp3 {
                     job.status = JobStatus::Converting;
                 }
@@ -242,16 +287,18 @@ async fn execute_download_pipeline(
 }
 
 #[tauri::command]
-pub async fn cancel_download(job_id: String) -> Result<bool, AppError> {
+pub async fn cancel_download(app: AppHandle, job_id: String) -> Result<bool, AppError> {
     let cancelled = CancellationRegistry::global().cancel(&job_id);
     let store = StateStore::global();
     if let Some(mut job) = store.get_job(&job_id) {
         job.status = JobStatus::Cancelled;
         job.error = Some("Cancelled by user".to_string());
-        let _ = store.add_or_update(job);
+        let _ = store.add_or_update(job.clone());
+        let _ = app.emit("download-update", &job);
     }
     Ok(cancelled)
 }
+
 
 #[tauri::command]
 pub async fn get_active_jobs() -> Result<Vec<DownloadJob>, AppError> {

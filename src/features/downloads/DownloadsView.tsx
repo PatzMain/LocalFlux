@@ -11,8 +11,25 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useDownloadStore } from "../../stores/downloadStore";
 
+import { formatBytes } from "../../utils/formatters";
+
 export const DownloadsView: React.FC = () => {
   const { activeJobs, cancelDownload } = useDownloadStore();
+
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case "queued":
+        return "Queued in download manager...";
+      case "resolving":
+        return "Resolving media metadata...";
+      case "converting":
+        return "Merging streams / Converting...";
+      case "downloading":
+      default:
+        return "Downloading...";
+    }
+  };
+
 
   return (
     <div className="p-4 max-w-md mx-auto space-y-4 pb-24">
@@ -68,7 +85,7 @@ export const DownloadsView: React.FC = () => {
               {/* Progress Bar */}
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs text-slate-400 font-medium">
-                  <span>{job.status === "converting" ? "Merging streams..." : "Downloading..."}</span>
+                  <span>{getStatusLabel(job.status)}</span>
                   <span className="text-blue-400 font-bold">
                     {job.progress.toFixed(1)}%
                   </span>
@@ -76,12 +93,20 @@ export const DownloadsView: React.FC = () => {
                 <ProgressBar progress={job.progress} />
               </div>
 
-              {/* Meta: ETA, Speed, Cancel */}
+              {/* Meta: ETA • Speed • Size, Cancel */}
               <div className="flex items-center justify-between pt-1 border-t border-slate-800/60 text-xs text-slate-400">
-                <div className="flex items-center gap-3">
-                  {job.speed && <span>{job.speed}</span>}
-                  {job.eta && <span>ETA {job.eta}</span>}
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  {job.eta ? <span>ETA {job.eta}</span> : <span>ETA --:--</span>}
+                  <span>•</span>
+                  <span>{job.speed || "0 B/s"}</span>
+                  {job.total_bytes > 0 && (
+                    <>
+                      <span>•</span>
+                      <span>{formatBytes(job.total_bytes)}</span>
+                    </>
+                  )}
                 </div>
+
 
                 <Button
                   variant="ghost"

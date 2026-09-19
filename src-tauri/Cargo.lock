@@ -1891,6 +1891,7 @@ dependencies = [
  "chrono",
  "env_logger",
  "jni",
+ "libc",
  "log",
  "nix",
  "regex",

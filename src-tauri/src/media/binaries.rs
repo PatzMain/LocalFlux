@@ -8,50 +8,86 @@ pub struct BinaryPaths {
 
 impl BinaryPaths {
     pub fn discover() -> Self {
+        // 1. Check custom environment variable override
+        if let Ok(custom_dir) = std::env::var("LOCALFLUX_BIN_DIR") {
+            let custom_path = PathBuf::from(custom_dir);
+            let ytdlp = custom_path.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" });
+            let ffmpeg = custom_path.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+            if ytdlp.exists() && ffmpeg.exists() {
+                return BinaryPaths {
+                    ytdlp: ytdlp.to_string_lossy().to_string(),
+                    ffmpeg: ffmpeg.to_string_lossy().to_string(),
+                };
+            }
+        }
+
         #[cfg(target_os = "android")]
         {
-            // On Android, binaries can reside in nativeLibraryDir or app internal files/bin
-            let android_bin = PathBuf::from("/data/data/com.localflux.app/files/bin");
-            let ytdlp_path = android_bin.join("yt-dlp");
-            let ffmpeg_path = android_bin.join("ffmpeg");
+            // On Android, binaries can reside in nativeLibraryDir (as libffmpeg.so / libytdlp.so)
+            // or in app internal files/bin directory
+            let possible_dirs = [
+                PathBuf::from("/data/data/com.localflux.app/lib"),
+                PathBuf::from("/data/user/0/com.localflux.app/lib"),
+                PathBuf::from("/data/data/com.localflux.app/files/bin"),
+                PathBuf::from("/data/user/0/com.localflux.app/files/bin"),
+            ];
 
-            let ytdlp = if ytdlp_path.exists() {
-                ytdlp_path.to_string_lossy().to_string()
-            } else {
-                "yt-dlp".to_string()
-            };
+            let mut ytdlp = "yt-dlp".to_string();
+            let mut ffmpeg = "ffmpeg".to_string();
 
-            let ffmpeg = if ffmpeg_path.exists() {
-                ffmpeg_path.to_string_lossy().to_string()
-            } else {
-                "ffmpeg".to_string()
-            };
+            for dir in &possible_dirs {
+                if ytdlp == "yt-dlp" {
+                    for candidate in &["yt-dlp", "libytdlp.so", "libyt-dlp.so"] {
+                        let p = dir.join(candidate);
+                        if p.exists() {
+                            ytdlp = p.to_string_lossy().to_string();
+                            break;
+                        }
+                    }
+                }
+                if ffmpeg == "ffmpeg" {
+                    for candidate in &["ffmpeg", "libffmpeg.so"] {
+                        let p = dir.join(candidate);
+                        if p.exists() {
+                            ffmpeg = p.to_string_lossy().to_string();
+                            break;
+                        }
+                    }
+                }
+            }
 
             BinaryPaths { ytdlp, ffmpeg }
         }
 
         #[cfg(not(target_os = "android"))]
         {
-            // Desktop fallback: check current dir binaries/ or system PATH
-            let local_bin = std::env::current_dir().unwrap_or_default().join("binaries");
             let exe_ext = if cfg!(windows) { ".exe" } else { "" };
+            let candidates = [
+                std::env::current_dir().unwrap_or_default().join("binaries"),
+                std::env::current_dir().unwrap_or_default().join("src-tauri").join("binaries"),
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|dir| dir.join("binaries")))
+                    .unwrap_or_default(),
+            ];
 
-            let local_ytdlp = local_bin.join(format!("yt-dlp{exe_ext}"));
-            let local_ffmpeg = local_bin.join(format!("ffmpeg{exe_ext}"));
+            let mut ytdlp = "yt-dlp".to_string();
+            let mut ffmpeg = "ffmpeg".to_string();
 
-            let ytdlp = if local_ytdlp.exists() {
-                local_ytdlp.to_string_lossy().to_string()
-            } else {
-                "yt-dlp".to_string()
-            };
+            for dir in &candidates {
+                let candidate_ytdlp = dir.join(format!("yt-dlp{exe_ext}"));
+                let candidate_ffmpeg = dir.join(format!("ffmpeg{exe_ext}"));
 
-            let ffmpeg = if local_ffmpeg.exists() {
-                local_ffmpeg.to_string_lossy().to_string()
-            } else {
-                "ffmpeg".to_string()
-            };
+                if ytdlp == "yt-dlp" && candidate_ytdlp.exists() {
+                    ytdlp = candidate_ytdlp.to_string_lossy().to_string();
+                }
+                if ffmpeg == "ffmpeg" && candidate_ffmpeg.exists() {
+                    ffmpeg = candidate_ffmpeg.to_string_lossy().to_string();
+                }
+            }
 
             BinaryPaths { ytdlp, ffmpeg }
         }
     }
 }
+

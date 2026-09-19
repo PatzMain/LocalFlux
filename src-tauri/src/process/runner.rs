@@ -76,10 +76,12 @@ where
     let mut stdout_lines = stdout_reader.lines();
     let mut stderr_lines = stderr_reader.lines();
 
-    let mut stdout_accum = Vec::new();
-    let mut stderr_accum = Vec::new();
+    let mut stdout_accum: std::collections::VecDeque<String> = std::collections::VecDeque::with_capacity(300);
+    let mut stderr_accum: std::collections::VecDeque<String> = std::collections::VecDeque::with_capacity(100);
 
     let is_cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut stdout_done = false;
+    let mut stderr_done = false;
 
     loop {
         if let Some(ref tok) = token {
@@ -108,34 +110,45 @@ where
                 let _ = child.kill().await;
                 return Err(AppError::cancelled("Process cancelled by user"));
             }
-            line = stdout_lines.next_line() => {
+            line = stdout_lines.next_line(), if !stdout_done => {
                 match line {
                     Ok(Some(l)) => {
                         let sanitized = sanitize_log(&l);
                         if let Some(ref mut cb) = progress_callback {
                             cb(sanitized.clone());
                         }
-                        stdout_accum.push(sanitized);
+                        if stdout_accum.len() >= 300 {
+                            stdout_accum.pop_front();
+                        }
+                        stdout_accum.push_back(sanitized);
                     }
-                    Ok(None) => break,
+                    Ok(None) => {
+                        stdout_done = true;
+                    }
                     Err(e) => {
                         log::warn!("Error reading stdout: {e}");
-                        break;
+                        stdout_done = true;
                     }
                 }
             }
-            line = stderr_lines.next_line() => {
+            line = stderr_lines.next_line(), if !stderr_done => {
                 match line {
                     Ok(Some(l)) => {
                         let sanitized = sanitize_log(&l);
                         if let Some(ref mut cb) = progress_callback {
                             cb(sanitized.clone());
                         }
-                        stderr_accum.push(sanitized);
+                        if stderr_accum.len() >= 100 {
+                            stderr_accum.pop_front();
+                        }
+                        stderr_accum.push_back(sanitized);
                     }
-                    Ok(None) => {},
+                    Ok(None) => {
+                        stderr_done = true;
+                    }
                     Err(e) => {
                         log::warn!("Error reading stderr: {e}");
+                        stderr_done = true;
                     }
                 }
             }
@@ -143,10 +156,13 @@ where
                 let status = status.map_err(|e| AppError::new(AppErrorCode::ProcessTerminated, format!("Process wait error: {e}")))?;
                 let code = status.code().unwrap_or(-1);
 
-                // Drain remaining stderr
+                // Drain remaining stderr (up to 20 lines)
                 while let Ok(Some(l)) = stderr_lines.next_line().await {
                     let sanitized = sanitize_log(&l);
-                    stderr_accum.push(sanitized);
+                    if stderr_accum.len() >= 100 {
+                        stderr_accum.pop_front();
+                    }
+                    stderr_accum.push_back(sanitized);
                 }
 
                 if code != 0 {
@@ -158,44 +174,16 @@ where
                     ));
                 }
 
+                let out_vec: Vec<String> = stdout_accum.into_iter().collect();
+                let err_vec: Vec<String> = stderr_accum.into_iter().collect();
+
                 return Ok(ProcessOutput {
-                    stdout: stdout_accum.join("\n"),
-                    stderr: stderr_accum.join("\n"),
+                    stdout: out_vec.join("\n"),
+                    stderr: err_vec.join("\n"),
                     exit_code: code,
                 });
             }
         }
     }
-
-    let status = child.wait().await.map_err(|e| {
-        AppError::new(
-            AppErrorCode::ProcessTerminated,
-            format!("Process wait error: {e}"),
-        )
-    })?;
-
-    let code = status.code().unwrap_or(-1);
-    if code != 0 {
-        let last_stderr = stderr_accum
-            .iter()
-            .rev()
-            .take(10)
-            .cloned()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(AppError::with_details(
-            AppErrorCode::DownloadFailed,
-            format!("Process exited with status code {code}"),
-            last_stderr,
-        ));
-    }
-
-    Ok(ProcessOutput {
-        stdout: stdout_accum.join("\n"),
-        stderr: stderr_accum.join("\n"),
-        exit_code: code,
-    })
 }
+

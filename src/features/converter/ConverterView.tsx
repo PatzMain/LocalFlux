@@ -15,6 +15,7 @@ import { Badge } from "../../components/ui/Badge";
 import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
 import { MediaFormatType, MediaInfo, MediaQuality } from "../../types";
+import { useDownloadStore } from "../../stores/downloadStore";
 
 interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -23,6 +24,8 @@ interface ConverterViewProps {
 export const ConverterView: React.FC<ConverterViewProps> = ({
   onDownloadStarted,
 }) => {
+  const { startDownload } = useDownloadStore();
+
   const [url, setUrl] = useState("");
   const [detectedProvider, setDetectedProvider] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -87,20 +90,25 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     try {
       const provider = registry.findProviderForUrl(url.trim());
       if (!provider) {
-        throw new Error("Provider not found");
+        throw new Error("No provider available for this URL");
+      }
+      if (provider.id === "spotify") {
+        throw new Error("Spotify catalog audio is DRM-protected and cannot be downloaded.");
       }
 
-      await provider.download({
+      await startDownload({
         url: url.trim(),
         provider: provider.id,
         format,
         quality,
       });
 
+
       // Clear input and switch to queue
       setUrl("");
       setMediaInfo(null);
       onDownloadStarted();
+
     } catch (e: any) {
       console.error(e);
       setError(

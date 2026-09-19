@@ -48,12 +48,27 @@ pub fn normalize_youtube_url(url: &str) -> Result<String, AppError> {
 }
 
 pub fn parse_youtube_json(json_str: &str, original_url: &str) -> Result<MediaInfo, AppError> {
-    let val: Value = serde_json::from_str(json_str).map_err(|e| {
-        AppError::extraction_failed(
-            "Failed to parse yt-dlp metadata JSON",
-            format!("{e}: {json_str}"),
-        )
-    })?;
+    let val: Value = if let Ok(v) = serde_json::from_str(json_str) {
+        v
+    } else {
+        // Fallback: search lines for first valid JSON object
+        let mut found = None;
+        for line in json_str.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('{') && trimmed.ends_with('}') {
+                if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+                    found = Some(v);
+                    break;
+                }
+            }
+        }
+        found.ok_or_else(|| {
+            AppError::extraction_failed(
+                "Failed to parse yt-dlp metadata JSON",
+                format!("No valid JSON found in output: {json_str}"),
+            )
+        })?
+    };
 
     let title = val["title"]
         .as_str()
@@ -174,7 +189,16 @@ pub fn build_ytdlp_download_args<'a>(
 
 pub fn map_ytdlp_error(stderr: &str) -> AppError {
     let lower = stderr.to_lowercase();
-    if lower.contains("private video") || lower.contains("this video is private") {
+    if lower.contains("no space left on device")
+        || lower.contains("disk full")
+        || lower.contains("not enough space")
+        || lower.contains("insufficient storage")
+    {
+        AppError::new(
+            AppErrorCode::InsufficientStorage,
+            "Insufficient storage space on device for media download.",
+        )
+    } else if lower.contains("private video") || lower.contains("this video is private") {
         AppError::new(
             AppErrorCode::PermissionDenied,
             "This YouTube video is private.",

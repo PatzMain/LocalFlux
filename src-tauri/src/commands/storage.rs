@@ -72,8 +72,10 @@ pub async fn get_settings() -> Result<AppSettings, AppError> {
 #[tauri::command]
 pub async fn save_settings(settings: AppSettings) -> Result<(), AppError> {
     verify_write_permission(Path::new(&settings.download_directory))?;
+    crate::process::DownloadQueue::global().update_limit(settings.max_concurrent_downloads);
     SettingsStore::global().set(settings)
 }
+
 
 #[tauri::command]
 pub async fn select_download_directory() -> Result<Option<String>, AppError> {
