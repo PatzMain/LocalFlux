@@ -128,11 +128,17 @@ class MainActivity : TauriActivity() {
     if (requestCode == REQUEST_CODE_OPEN_DOCUMENT_TREE) {
       if (resultCode == android.app.Activity.RESULT_OK && data?.data != null) {
         val treeUri: Uri = data.data!!
-        val takeFlags: Int = (data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         try {
           contentResolver.takePersistableUriPermission(treeUri, takeFlags)
         } catch (e: Exception) {
-          e.printStackTrace()
+          android.util.Log.w("LocalFlux", "Failed to take persistable URI permission for $treeUri", e)
+        }
+        try {
+          val prefs = getSharedPreferences("localflux_storage", android.content.Context.MODE_PRIVATE)
+          prefs.edit().putString("last_saf_tree_uri", treeUri.toString()).apply()
+        } catch (e: Exception) {
+          android.util.Log.w("LocalFlux", "Failed to cache last SAF tree URI", e)
         }
         safBridge?.onDirectorySelected(treeUri)
       } else {

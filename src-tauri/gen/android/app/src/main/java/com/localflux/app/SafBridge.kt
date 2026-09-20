@@ -77,6 +77,56 @@ class SafBridge(
         return array.toString()
     }
 
+    @JavascriptInterface
+    fun verifyStorageLocation(pathOrUri: String?): String {
+        val json = JSONObject()
+        val target = pathOrUri?.trim()
+        if (target.isNullOrEmpty()) {
+            json.put("accessible", false)
+            json.put("writable", false)
+            json.put("is_saf", false)
+            json.put("error", "No storage path specified")
+            return json.toString()
+        }
+
+        try {
+            if (target.startsWith("content://")) {
+                val uri = Uri.parse(target)
+                val hasPersistedPermission = activity.contentResolver.persistedUriPermissions.any { perm ->
+                    perm.uri == uri && perm.isWritePermission
+                }
+                val docFile = androidx.documentfile.provider.DocumentFile.fromTreeUri(activity, uri)
+                val canWrite = docFile != null && docFile.exists() && docFile.canWrite()
+
+                json.put("accessible", hasPersistedPermission || canWrite)
+                json.put("writable", canWrite)
+                json.put("is_saf", true)
+                json.put("display_name", formatDisplayPath(uri))
+                json.put("error", if (canWrite) null else "Storage permission revoked or unavailable")
+                return json.toString()
+            }
+
+            // Standard filesystem directory
+            val file = File(target)
+            if (!file.exists()) {
+                file.mkdirs()
+            }
+            val canWrite = file.exists() && file.canWrite()
+            json.put("accessible", file.exists())
+            json.put("writable", canWrite)
+            json.put("is_saf", false)
+            json.put("display_name", file.name.ifEmpty { target })
+            json.put("error", if (canWrite) null else "Directory is not writable")
+            return json.toString()
+        } catch (t: Throwable) {
+            json.put("accessible", false)
+            json.put("writable", false)
+            json.put("is_saf", target.startsWith("content://"))
+            json.put("error", t.message ?: "Verification failed")
+            return json.toString()
+        }
+    }
+
     fun onDirectorySelected(treeUri: Uri) {
         val displayPath = formatDisplayPath(treeUri)
         val uriStr = treeUri.toString()
