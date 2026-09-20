@@ -30,15 +30,18 @@ describe("Provider Engine & Registry", () => {
     expect(direct.canHandle(new URL("https://cdn.site.com/index.html"))).toBe(false);
   });
 
-  it("spotify provider strictly throws when download is attempted", async () => {
+  it("spotify provider allows download initiation via IPC bridge", async () => {
     const sp = new SpotifyProvider();
-    await expect(
-      sp.download({
-        url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
-        provider: "spotify",
-        format: "mp3",
-        quality: "best",
-      })
-    ).rejects.toThrow("Spotify streaming content cannot be downloaded");
+    const res = await sp.download({
+      url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      provider: "spotify",
+      title: "Never Gonna Give You Up",
+      author: "Rick Astley",
+      format: "mp3",
+      quality: "best",
+    });
+    expect(res.job).toBeDefined();
+    expect(res.job.provider).toBe("spotify");
+    expect(res.job.requested_format).toBe("mp3");
   });
 });

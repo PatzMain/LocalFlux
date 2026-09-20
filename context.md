@@ -23,8 +23,8 @@ src/
     index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings, StorageStatus
     scripts.d.ts        # Declarations for release pipeline scripts
   features/
-    converter/          # URL input, auto-detection, preview, format/quality controls, auto-persistent save location & live backend storage connection pill
-    downloads/          # Active downloads queue with progress, speed, ETA, cancel
+    converter/          # URL input, auto-detection, preview, SpotifyTracklist (collection tracklist, SpotSaver search filter, SpotMate 1-click download), format/quality controls, auto-persistent save location & live backend storage connection pill
+    downloads/          # Active downloads queue with progress, speed, ETA, cancel, throttled sequential batch queue execution
     history/            # Download history with open/remove/clear
     settings/           # Storage directory (SAF folder picker + presets + live connection badge), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
     updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
@@ -32,7 +32,7 @@ src/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
     registry.ts         # ProviderRegistry (youtube, spotify, direct)
     youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
-    spotify/            # Spotify adapter (metadata notice, DRM protected - no catalog ripping)
+    spotify/            # Spotify adapter (zero-key public embed scraper, single track/album/playlist resolution, ytsearch1 query builder, ID3 metadata tags & MP3 audio-only enforcement)
     direct/             # Direct audio/video URLs
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
