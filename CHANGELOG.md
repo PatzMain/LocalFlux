@@ -4,6 +4,14 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-09-20
+
+### Added
+- **Native Android System Bar Framing (Catalyst-Mobile Architecture)**: Implemented native root window insets framing on `findViewById(android.R.id.content)` via `ViewCompat.setOnApplyWindowInsetsListener`. The Android OS automatically handles padding for the top status bar, camera cutouts, and bottom navigation bar (both gesture pill and 3-button navigation).
+- **OLED Dark System Bars**: Configured solid black status and navigation bars (`Color.BLACK` / `@android:color/black`) with high-contrast system icons via `WindowInsetsControllerCompat`.
+- **Responsive Viewport & Keyboard Resizing**: Added `interactive-widget=resizes-content` to the viewport metadata to ensure smooth layout adjustments when the virtual keyboard is toggled.
+- **Safe Area Classes**: Integrated `.safe-top` and `.safe-bottom` zero-padding rules in `index.css` to prevent double-padding while maintaining semantic layout structure.
+
 ## [0.1.4] - 2026-09-20
 
 ### Fixed
