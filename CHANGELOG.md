@@ -4,6 +4,16 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.10] - 2026-09-20
+
+### Added
+- **Live Storage Connection Status**: Added real-time visual connection badges (🟢 Storage Connected / 🟡 Verifying / 🔴 Permission Needed) across both Converter and Settings views with a 1-tap permission re-grant button.
+- **Native SAF Accessibility Verification**: Added `verify_storage_location` IPC command and native `SafBridge.verifyStorageLocation` Android method checking persistent tree permissions and writable access via Android `DocumentFile.canWrite()`.
+
+### Fixed
+- **Default Download Location Persistence**: Fixed destination folder selection so picking any preset or custom folder in Converter or Settings immediately updates and persists the setting app-wide.
+- **Rust Backend SAF URI Support**: Updated `verify_write_permission` and `check_available_space` in the Rust backend to recognize Android `content://` Storage Access Framework URIs without crashing POSIX `create_dir_all` calls.
+
 ## [0.1.9] - 2026-09-20
 
 ### Added
