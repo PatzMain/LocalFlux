@@ -4,6 +4,14 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7] - 2026-09-20
+
+### Fixed
+- **Android Real-Time Download Progress Delivery**: Fixed event listener dropped events in `safeListen` when running under the Tauri runtime on Android by unifying native Tauri events, DOM custom events, and direct bridge listeners. In-app download progress bar, speed, and ETA now update smoothly in real time in the Queue screen.
+- **Download History Synchronization**: Automatically transitions completed Android downloads from the active queue to the History screen with the final output file path, 100% progress badge, and completion timestamp.
+- **Orphaned Download Reconciliation**: Automatically detects and reconciles stuck downloads from prior app sessions during queue inspection, moving inactive items cleanly into History with a Retry option.
+- **Native Bridge Hardening**: Added thread-safe `getActiveJobIds()` to `DownloaderBridge.kt` and wrapped WebView JavaScript evaluations in runtime error guards.
+
 ## [0.1.6] - 2026-09-20
 
 ### Added
