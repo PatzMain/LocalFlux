@@ -81,4 +81,29 @@ describe("Custom Download Location & SAF Presets", () => {
     expect(formatUniqueName("Song.mp3", existing)).toBe("Song (2).mp3");
     expect(formatUniqueName("Video.mp4", existing)).toBe("Video (1).mp4");
   });
+
+  it("verifies storage connection and updates storageStatus in settingsStore", async () => {
+    const store = useSettingsStore.getState();
+    const status = await store.verifyStorageLocation("/storage/emulated/0/Download");
+    expect(status).not.toBeNull();
+    expect(status?.accessible).toBe(true);
+    expect(status?.writable).toBe(true);
+    expect(status?.is_saf).toBe(false);
+
+    const updatedStore = useSettingsStore.getState();
+    expect(updatedStore.storageStatus?.writable).toBe(true);
+    expect(updatedStore.storageStatus?.accessible).toBe(true);
+  });
+
+  it("handles SAF content:// URIs in verifyStorageLocation and marks is_saf true", async () => {
+    const store = useSettingsStore.getState();
+    const safUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic";
+    await store.setDownloadDirectory(safUri, null, "Internal Storage > Music");
+
+    const state = useSettingsStore.getState();
+    expect(state.settings.download_directory).toBe(safUri);
+    expect(state.displayPath).toBe("Internal Storage > Music");
+    expect(state.storageStatus?.is_saf).toBe(true);
+    expect(state.storageStatus?.writable).toBe(true);
+  });
 });
