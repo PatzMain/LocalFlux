@@ -4,6 +4,19 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-09-20
+
+### Added
+- **Spotify to MP3 Audio Conversion**: Complete support for Spotify single tracks, full albums, and playlists. Extracts public embed data directly with zero API keys or developer credentials.
+- **Interactive Cyber-Minimalist Tracklist**: For Spotify albums and playlists, provides a responsive in-place tracklist featuring:
+  - **SpotSaver Real-Time Filter**: Instant client-side search filtering across song titles and artist names.
+  - **SpotMate 1-Click Downloads**: Direct 1-click download button on every track row.
+  - **Multi-Track Selection**: Select All / Deselect All, individual checkboxes, and 30-second audio previews.
+  - **Batch Queue Dock**: Sticky bottom bar to enqueue all selected tracks into the sequential download queue with 1 tap.
+- **Audio Matching & ID3 Tagging**: Automatically pairs Spotify metadata with high-fidelity audio streams via local `ytsearch1:`, embedding cover art and ID3 metadata (`artist`, `title`, `album`) into clean `Artist - Title.mp3` files.
+- **Sequential Queue Throttling**: Serializes batch jobs through a concurrency lock to avoid rate-limiting and IP throttling. On Android, requests are guarded by a native coroutine `Semaphore(1)`.
+- **MP3 Audio-Only Locking**: Automatically hides the MP4 toggle for Spotify URLs and displays an "MP3 Audio Only" indicator to maintain format integrity.
+
 ## [0.1.10] - 2026-09-20
 
 ### Added
