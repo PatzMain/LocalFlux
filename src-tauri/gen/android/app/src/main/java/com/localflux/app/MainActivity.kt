@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
+import kotlinx.coroutines.launch
 
 class MainActivity : TauriActivity() {
   companion object {
@@ -22,6 +23,7 @@ class MainActivity : TauriActivity() {
   }
 
   private var safBridge: SafBridge? = null
+  private var downloaderBridge: DownloaderBridge? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -31,6 +33,20 @@ class MainActivity : TauriActivity() {
     } catch (e: Exception) {
       e.printStackTrace()
     }
+
+    try {
+      com.yausername.youtubedl_android.YoutubeDL.getInstance().init(this)
+      com.yausername.youtubedl_android.FFmpeg.getInstance().init(this)
+
+      // Background engine update check
+      kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        try {
+          com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(this@MainActivity, com.yausername.youtubedl_android.YoutubeDL.UpdateChannel._STABLE)
+        } catch (_: Exception) {}
+      }
+    } catch (e: Exception) {
+      android.util.Log.e("LocalFlux", "Failed to initialize YoutubeDL / FFmpeg engine", e)
+    }
   }
 
   override fun onWebViewCreate(webView: android.webkit.WebView) {
@@ -39,6 +55,10 @@ class MainActivity : TauriActivity() {
       val bridge = SafBridge(this, webView)
       safBridge = bridge
       webView.addJavascriptInterface(bridge, "SafBridge")
+
+      val dlBridge = DownloaderBridge(this, webView)
+      downloaderBridge = dlBridge
+      webView.addJavascriptInterface(dlBridge, "DownloaderBridge")
     } catch (e: Exception) {
       e.printStackTrace()
     }

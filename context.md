@@ -53,7 +53,9 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # JNI cleanup, lifecycle hooks, SafBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
+      MainActivity.kt                 # JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
+      DownloaderBridge.kt             # WebView JS Interface executing bundled youtubedl-android, in-app yt-dlp update, and progress events
+      DownloadService.kt              # Android Foreground Service displaying active download progress notification in status bar
       SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
 

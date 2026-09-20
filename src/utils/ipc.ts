@@ -105,16 +105,105 @@ export async function safeListen<T>(
 }
 
 /**
+ * Checks if the native Android DownloaderBridge is accessible in the WebView.
+ */
+export function isAndroidDownloaderAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean((window as any).DownloaderBridge);
+}
+
+// Global hook to dispatch Android native progress updates into LocalFlux event bus
+if (typeof window !== "undefined") {
+  (window as any).__onAndroidDownloadUpdate = (payload: any) => {
+    emitMockEvent("download-update", payload);
+  };
+}
+
+/**
+ * Updates the bundled Android yt-dlp binary in-app.
+ */
+export async function updateAndroidEngine(): Promise<{ success: boolean; version?: string; error?: string }> {
+  if (isAndroidDownloaderAvailable()) {
+    try {
+      const raw = (window as any).DownloaderBridge.updateEngine();
+      return JSON.parse(raw);
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Failed to update engine" };
+    }
+  }
+  return { success: false, error: "Not running on Android" };
+}
+
+/**
  * Safe invoke function that wraps Tauri's native invoke and falls back to a realistic
  * browser mock when running under `npm run dev` outside Tauri webviews.
  */
 export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // 1. Android Native Downloader Bridge for bundled yt-dlp & FFmpeg
+  if (isAndroidDownloaderAvailable()) {
+    const bridge = (window as any).DownloaderBridge;
+
+    if (cmd === "start_download") {
+      const req = args?.request as DownloadRequest;
+      const jobId = "job-" + Math.random().toString(36).substring(2, 9);
+      try {
+        const resStr = bridge.startDownload(
+          req.url,
+          req.format,
+          req.quality,
+          req.output_dir || "",
+          jobId
+        );
+        const parsed = JSON.parse(resStr);
+        return {
+          id: jobId,
+          source_url: req.url,
+          provider: req.provider,
+          title: "LocalFlux Media",
+          requested_format: req.format,
+          quality: req.quality,
+          status: parsed.status || "queued",
+          progress: 0,
+          downloaded_bytes: 0,
+          total_bytes: 0,
+          speed: "0 MB/s",
+          eta: "--:--",
+          created_at: new Date().toISOString(),
+        } as T;
+      } catch (e: any) {
+        console.error("[IPC] Android DownloaderBridge startDownload failed:", e);
+      }
+    }
+
+    if (cmd === "cancel_download") {
+      const jobId = (args?.jobId as string) || (args?.job_id as string) || "";
+      try {
+        const ok = bridge.cancelDownload(jobId);
+        return ok as T;
+      } catch (e) {
+        console.error("[IPC] Android DownloaderBridge cancelDownload failed:", e);
+      }
+    }
+
+    if (cmd === "get_system_info") {
+      try {
+        const raw = bridge.checkEngineStatus();
+        const data = JSON.parse(raw);
+        return {
+          platform: data.platform || "Android (Bundled youtubedl-android)",
+          ytdlp_available: data.ytdlp_available ?? true,
+          ffmpeg_available: data.ffmpeg_available ?? true,
+        } as T;
+      } catch {}
+    }
+  }
+
+  // 2. Native Tauri Desktop IPC
   if (isTauriAvailable()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       return await invoke<T>(cmd, args);
     } catch (err: any) {
-      // If error indicates Tauri internals were not initialized, fallback to mock
       if (
         err?.message?.includes("invoke") ||
         err?.message?.includes("undefined") ||

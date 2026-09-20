@@ -12,9 +12,12 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useUpdateStore, CURRENT_APP_VERSION } from "../updater";
-import { safeInvoke } from "../../utils/ipc";
+import { safeInvoke, updateAndroidEngine } from "../../utils/ipc";
 
 export const SettingsView: React.FC = () => {
+  const [isUpdatingEngine, setIsUpdatingEngine] = React.useState(false);
+  const [engineStatusMsg, setEngineStatusMsg] = React.useState<string | null>(null);
+
   const {
     settings,
     presets,
@@ -42,6 +45,24 @@ export const SettingsView: React.FC = () => {
     fetchPresets();
     fetchSystemInfo();
   }, [fetchSettings, fetchPresets, fetchSystemInfo]);
+
+  const handleUpdateEngine = async () => {
+    setIsUpdatingEngine(true);
+    setEngineStatusMsg(null);
+    try {
+      const res = await updateAndroidEngine();
+      if (res.success) {
+        setEngineStatusMsg(`yt-dlp engine updated: ${res.version || "Latest"}`);
+        fetchSystemInfo();
+      } else {
+        setEngineStatusMsg(res.error || "Engine is up to date.");
+      }
+    } catch (e: any) {
+      setEngineStatusMsg(e?.message || "Failed to update engine.");
+    } finally {
+      setIsUpdatingEngine(false);
+    }
+  };
 
   const handleDirectorySelect = async () => {
     await pickDirectory();
@@ -212,6 +233,25 @@ export const SettingsView: React.FC = () => {
                 Embedded Native
               </Badge>
             )}
+          </div>
+
+          {engineStatusMsg && (
+            <div className="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5">
+              {engineStatusMsg}
+            </div>
+          )}
+
+          <div className="pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleUpdateEngine}
+              disabled={isUpdatingEngine}
+              className="w-full gap-1.5 text-xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingEngine ? "animate-spin" : ""}`} />
+              {isUpdatingEngine ? "Updating yt-dlp..." : "Check for yt-dlp Engine Update"}
+            </Button>
           </div>
         </div>
       </div>
