@@ -120,9 +120,26 @@ $AppName = "LocalFlux"
 Write-Host "  -> Target: $AppName v$AppVersion (arm64-v8a)" -ForegroundColor Gray
 
 # ---------------------------------------------------------------------------
-# 2. Smart Rust Input Hash Stamp
+# 2. Frontend Build (tsc & vite)
 # ---------------------------------------------------------------------------
-Write-Host "`n[2/5] Inspecting Rust source inputs & hash stamp..." -ForegroundColor Yellow
+Write-Host "`n[2/5] Frontend compilation..." -ForegroundColor Yellow
+$DistDir = Join-Path $ProjectRoot "dist"
+if ($SkipFrontend) {
+    Write-Host "  -> -SkipFrontend flag specified: bypassing frontend compilation." -ForegroundColor Green
+} else {
+    Write-Host "  -> Running npm run build (tsc + vite)..." -ForegroundColor Cyan
+    $npmCmd = if (Get-Command "npm.cmd" -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
+    $buildProc = Start-Process "cmd.exe" -ArgumentList "/c", "$npmCmd run build" -NoNewWindow -PassThru -Wait
+    if ($buildProc.ExitCode -ne 0) {
+        Write-Error "Frontend compilation failed with exit code $($buildProc.ExitCode)"
+    }
+    Write-Host "  -> Frontend build completed." -ForegroundColor Green
+}
+
+# ---------------------------------------------------------------------------
+# 3. Smart Rust Input Hash Stamp & Native Compilation
+# ---------------------------------------------------------------------------
+Write-Host "`n[3/5] Inspecting Rust & frontend inputs & hash stamp..." -ForegroundColor Yellow
 
 if (-not (Test-Path $CacheDir)) {
     New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
@@ -131,7 +148,7 @@ $StampFile = Join-Path $CacheDir "rust-build-stamp.sha"
 $TargetSo = Join-Path $AndroidProjectDir "app\src\main\jniLibs\arm64-v8a\liblocalflux_lib.so"
 $ReleaseCargoSo = Join-Path $SrcTauriDir "target\aarch64-linux-android\release\liblocalflux_lib.so"
 
-# Compute hash of src-tauri/src/, Cargo.toml, Cargo.lock
+# Compute hash of src-tauri/src/, Cargo.toml, Cargo.lock, and dist/
 $hasher = [System.Security.Cryptography.SHA256]::Create()
 $allRustFiles = Get-ChildItem -Path (Join-Path $SrcTauriDir "src") -Recurse -File | Sort-Object FullName
 $cargoTomlFile = Join-Path $SrcTauriDir "Cargo.toml"
@@ -141,6 +158,9 @@ $hashFiles = @()
 if (Test-Path $cargoTomlFile) { $hashFiles += (Get-Item $cargoTomlFile) }
 if (Test-Path $cargoLockFile) { $hashFiles += (Get-Item $cargoLockFile) }
 $hashFiles += $allRustFiles
+if (Test-Path $DistDir) {
+    $hashFiles += (Get-ChildItem -Path $DistDir -Recurse -File | Sort-Object FullName)
+}
 
 $concatenatedBytes = [System.Collections.Generic.List[byte]]::new()
 foreach ($file in $hashFiles) {
@@ -179,18 +199,18 @@ if ($SkipRust) {
     Write-Host "  -> -ForceRust flag specified: forcing Rust recompilation." -ForegroundColor Yellow
     $shouldRebuildRust = $true
 } elseif ($sourcesUnchanged -and $rustSoExists) {
-    Write-Host "  -> Rust input hash unchanged ($($currentRustHash.Substring(0, 12))...) and native .so exists." -ForegroundColor Green
+    Write-Host "  -> Inputs hash unchanged ($($currentRustHash.Substring(0, 12))...) and native .so exists." -ForegroundColor Green
     Write-Host "  -> Bypassing cargo build to save 30-45s!" -ForegroundColor Green
     $shouldRebuildRust = $false
 } else {
-    Write-Host "  -> Rust sources modified or .so missing. Compilation required." -ForegroundColor Yellow
+    Write-Host "  -> Inputs modified or .so missing. Compilation required." -ForegroundColor Yellow
 }
 
 if ($shouldRebuildRust) {
-    Write-Host "  -> Compiling Rust library for aarch64-linux-android..." -ForegroundColor Cyan
+    Write-Host "  -> Compiling Rust library for aarch64-linux-android with custom-protocol..." -ForegroundColor Cyan
     Push-Location $SrcTauriDir
     try {
-        $cargoArgs = @("build", "--target", "aarch64-linux-android", "--release")
+        $cargoArgs = @("build", "--target", "aarch64-linux-android", "--release", "--features", "custom-protocol")
         $cargoProc = Start-Process "cargo" -ArgumentList $cargoArgs -NoNewWindow -PassThru -Wait
         if ($cargoProc.ExitCode -ne 0) {
             Write-Error "cargo build failed with exit code $($cargoProc.ExitCode)"
@@ -204,22 +224,6 @@ if ($shouldRebuildRust) {
         Write-Host "  -> Copied fresh .so to $TargetSo" -ForegroundColor Gray
     }
     Set-Content -Path $StampFile -Value $currentRustHash -Force
-}
-
-# ---------------------------------------------------------------------------
-# 3. Frontend Build (tsc & vite)
-# ---------------------------------------------------------------------------
-Write-Host "`n[3/5] Frontend compilation..." -ForegroundColor Yellow
-if ($SkipFrontend) {
-    Write-Host "  -> -SkipFrontend flag specified: bypassing frontend compilation." -ForegroundColor Green
-} else {
-    Write-Host "  -> Running npm run build (tsc + vite)..." -ForegroundColor Cyan
-    $npmCmd = if (Get-Command "npm.cmd" -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
-    $buildProc = Start-Process "cmd.exe" -ArgumentList "/c", "$npmCmd run build" -NoNewWindow -PassThru -Wait
-    if ($buildProc.ExitCode -ne 0) {
-        Write-Error "Frontend compilation failed with exit code $($buildProc.ExitCode)"
-    }
-    Write-Host "  -> Frontend build completed." -ForegroundColor Green
 }
 
 # ---------------------------------------------------------------------------

@@ -33,13 +33,12 @@ open class BuildTask : DefaultTask() {
 
         val rootDir = File(project.projectDir, rootDirRel ?: "../../../")
         val soFile = File(rootDir, "target/$rustTarget/$profile/liblocalflux_lib.so")
-        val fallbackSoFile = File(rootDir, "target/$rustTarget/debug/liblocalflux_lib.so")
-        val candidate = if (soFile.exists()) soFile else fallbackSoFile
+        val candidate = if (soFile.exists()) soFile else if (release != true) File(rootDir, "target/$rustTarget/debug/liblocalflux_lib.so") else null
         val jniDir = File(project.projectDir, "src/main/jniLibs/$arch")
         jniDir.mkdirs()
         val destFile = File(jniDir, "liblocalflux_lib.so")
 
-        if (candidate.exists()) {
+        if (candidate != null && candidate.exists()) {
             println("LocalFlux Android Build: Copying precompiled ${candidate.absolutePath} to ${destFile.absolutePath}")
             candidate.copyTo(destFile, overwrite = true)
             return
