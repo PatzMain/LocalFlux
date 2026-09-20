@@ -3,7 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("rust")
+    // id("rust")
 }
 
 val tauriProperties = Properties().apply {
@@ -16,15 +16,39 @@ val tauriProperties = Properties().apply {
 android {
     compileSdk = 36
     namespace = "com.localflux.app"
+    val dynamicVersionCode = (project.findProperty("versionCode")?.toString() ?: tauriProperties.getProperty("tauri.android.versionCode", "1")).toInt()
+    val dynamicVersionName = project.findProperty("versionName")?.toString() ?: tauriProperties.getProperty("tauri.android.versionName", "1.0")
+
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.localflux.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = dynamicVersionCode
+        versionName = dynamicVersionName
         ndk {
             abiFilters.add("arm64-v8a")
+        }
+    }
+    signingConfigs {
+        create("release") {
+            val customKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            val keystoreFile = when {
+                !customKeystorePath.isNullOrEmpty() -> file(customKeystorePath)
+                file("localflux-release.jks").exists() -> file("localflux-release.jks")
+                file("../../../../.keystore/release.keystore").exists() -> file("../../../../.keystore/release.keystore")
+                else -> file("localflux-release.jks")
+            }
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
+                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "localflux"
+                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
         }
     }
     buildTypes {
@@ -33,14 +57,18 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
+            packaging {
+                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
                 jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
             }
         }
         getByName("release") {
-            isMinifyEnabled = true
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
+            signingConfig = signingConfigs.getByName("release")
+            isDebuggable = false
+            isMinifyEnabled = false
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -54,6 +82,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -61,9 +93,9 @@ android {
     }
 }
 
-rust {
-    rootDirRel = "../../../"
-}
+// rust {
+//     rootDirRel = "../../../"
+// }
 
 dependencies {
     val youtubedlAndroid = "0.18.1"

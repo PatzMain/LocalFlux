@@ -62,6 +62,8 @@ src-tauri/
       SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
+    app/localflux-release.jks         # Integrated Gradle release keystore
+    app/build.gradle.kts              # isMinifyEnabled=false (rock-solid runtime stability), dynamic versionCode/versionName, integrated signingConfigs
 
 scripts/
   dev-backend.ts        # Vite Node.js dev middleware (real media resolution, yt-dlp execution, playable fixtures, SSE events)
@@ -69,14 +71,14 @@ scripts/
   bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
   publish-release.mjs   # Parallel GitHub release publisher targeting strictly current version APK and release APK (Catalyst Mobile pattern)
 
-build-apk.ps1           # Fast local build script with smart SHA-256 inputs hashing, automatic dist-apk historical pruning, zipalign & apksigner
+build-apk.ps1           # Catalyst-Mobile architecture: NDK LLD linker, smart SHA-256 Rust cache stamp, parallel Gradle daemon, dist-apk pruning, apksigner verification
 
 ## Available Commands & Verification
 - `npm run dev`: Starts local Vite development server with Node dev backend for real browser testing.
 - `npm run setup:binaries`: Locates or downloads standalone `yt-dlp.exe` and `ffmpeg.exe` into `src-tauri/binaries/`.
 - `npm run build`: Compiles TypeScript and packages production Vite assets.
-- `npm run build:apk`: Builds, optimizes, zip-aligns, and signs release APK in `dist-apk/` (~45s).
-- `npm run release`: Publishes signed release APKs in parallel to GitHub with telemetry and verified checksums table.
+- `npm run build:apk`: Builds and signs release APK into `dist-apk/` via Catalyst-Mobile pipeline.
+- `npm run release`: Publishes signed release APKs in parallel to GitHub with telemetry and verified checksums table (strictly latest 2 APKs).
 - `npm run version:bump <patch|minor|major>`: Atomically updates version across all project configurations and changelog.
 - `npm run test`: Executes Vitest suite + Rust Cargo test suite.
 - `npm run test:unit`: Executes TypeScript unit tests.
