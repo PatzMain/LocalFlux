@@ -188,7 +188,7 @@ function renderProgressBar(percent, transferredMb, totalMb, speedMb) {
   process.stdout.write(`\r  [${bar}] ${percent.toString().padStart(3)}% (${transferredMb}/${totalMb} MB) ${speedMb} MB/s `);
 }
 
-export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, asset, token, maxRetries = 3) {
+export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, asset, token, maxRetries = 3, isParallel = false) {
   const fileName = asset.fileName;
   const filePath = asset.fullPath;
   const totalBytes = asset.sizeBytes;
@@ -199,24 +199,37 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      console.log(`\n[Publisher] Uploading ${fileName} (${totalMb} MB) [Attempt ${attempt}/${maxRetries}]...`);
+      console.log(`[Publisher] Uploading ${fileName} (${totalMb} MB) [Attempt ${attempt}/${maxRetries}]...`);
 
       let transferredBytes = 0;
       let startTime = Date.now();
       let lastReportTime = 0;
+      let lastReportPercent = 0;
 
       const fileStream = fs.createReadStream(filePath);
       const progressTracker = new Transform({
         transform(chunk, encoding, callback) {
           transferredBytes += chunk.length;
           const now = Date.now();
-          if (now - lastReportTime > 200 || transferredBytes === totalBytes) {
-            lastReportTime = now;
-            const elapsedSec = Math.max(0.001, (now - startTime) / 1000);
-            const speedMb = ((transferredBytes / (1024 * 1024)) / elapsedSec).toFixed(2);
-            const currentMb = (transferredBytes / (1024 * 1024)).toFixed(2);
-            const percent = Math.min(100, Math.round((transferredBytes / totalBytes) * 100));
-            renderProgressBar(percent, currentMb, totalMb, speedMb);
+          const percent = Math.min(100, Math.round((transferredBytes / totalBytes) * 100));
+
+          if (isParallel) {
+            // In parallel mode, report milestone progress cleanly without line overwriting
+            if (percent >= lastReportPercent + 25 || transferredBytes === totalBytes) {
+              lastReportPercent = Math.floor(percent / 25) * 25;
+              const elapsedSec = Math.max(0.001, (now - startTime) / 1000);
+              const speedMb = ((transferredBytes / (1024 * 1024)) / elapsedSec).toFixed(2);
+              const currentMb = (transferredBytes / (1024 * 1024)).toFixed(2);
+              console.log(`  [Parallel: ${fileName}] ${percent}% (${currentMb}/${totalMb} MB) @ ${speedMb} MB/s`);
+            }
+          } else {
+            if (now - lastReportTime > 200 || transferredBytes === totalBytes) {
+              lastReportTime = now;
+              const elapsedSec = Math.max(0.001, (now - startTime) / 1000);
+              const speedMb = ((transferredBytes / (1024 * 1024)) / elapsedSec).toFixed(2);
+              const currentMb = (transferredBytes / (1024 * 1024)).toFixed(2);
+              renderProgressBar(percent, currentMb, totalMb, speedMb);
+            }
           }
           callback(null, chunk);
         }
@@ -237,7 +250,9 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
         duplex: 'half'
       });
 
-      process.stdout.write('\n');
+      if (!isParallel) {
+        process.stdout.write('\n');
+      }
 
       if (!res.ok) {
         const errorText = await res.text();
@@ -247,14 +262,16 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
       console.log(`[Publisher] Successfully uploaded ${fileName}!`);
       return await res.json();
     } catch (err) {
-      process.stdout.write('\n');
-      console.warn(`[Publisher] Warning: Attempt ${attempt} failed: ${err.message}`);
+      if (!isParallel) {
+        process.stdout.write('\n');
+      }
+      console.warn(`[Publisher] Warning: Attempt ${attempt} failed for ${fileName}: ${err.message}`);
       if (attempt < maxRetries) {
         const delayMs = Math.pow(2, attempt) * 1000;
-        console.log(`[Publisher] Retrying in ${delayMs / 1000}s...`);
+        console.log(`[Publisher] Retrying ${fileName} in ${delayMs / 1000}s...`);
         await new Promise(r => setTimeout(r, delayMs));
       } else {
-        throw new Error(`Asset upload failed after ${maxRetries} attempts: ${err.message}`);
+        throw new Error(`Asset upload for ${fileName} failed after ${maxRetries} attempts: ${err.message}`);
       }
     }
   }
@@ -323,27 +340,33 @@ export async function publishRelease(options = {}) {
   // 6. Create / Update GitHub Release
   const release = await getOrCreateRelease(owner, repo, version, releaseBody, token, options);
 
-  // 7. Stream Upload Each Asset
+  // 7. Parallel Stream Upload Assets
   const uploadUrl = release.upload_url;
-  for (const asset of checksums) {
-    // Check if asset with same name is already on release
-    if (release.assets && Array.isArray(release.assets)) {
-      const existing = release.assets.find(a => a.name === asset.fileName);
-      if (existing) {
-        console.log(`[Publisher] Deleting existing asset ${asset.fileName} (ID: ${existing.id})...`);
-        await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${existing.id}`, {
-          method: 'DELETE',
-          headers: {
-            'User-Agent': 'LocalFlux-Release-Publisher',
-            'Authorization': `Bearer ${token}`
-          }
-        });
-        // Brief pause after deletion to prevent GitHub race condition
-        await new Promise(r => setTimeout(r, 500));
-      }
+
+  // Pre-clean any existing duplicate assets to avoid race conditions
+  if (release.assets && Array.isArray(release.assets)) {
+    const toDelete = release.assets.filter(a => checksums.some(c => c.fileName === a.name));
+    for (const existing of toDelete) {
+      console.log(`[Publisher] Deleting existing asset ${existing.name} (ID: ${existing.id})...`);
+      await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${existing.id}`, {
+        method: 'DELETE',
+        headers: {
+          'User-Agent': 'LocalFlux-Release-Publisher',
+          'Authorization': `Bearer ${token}`
+        }
+      });
     }
-    await uploadAssetWithTelemetry(uploadUrl, release.id, asset, token);
+    if (toDelete.length > 0) {
+      await new Promise(r => setTimeout(r, 500));
+    }
   }
+
+  console.log(`\n[Publisher] Uploading ${checksums.length} assets concurrently in parallel...`);
+  const isParallel = checksums.length > 1;
+  const uploadResults = await Promise.all(
+    checksums.map(asset => uploadAssetWithTelemetry(uploadUrl, release.id, asset, token, 3, isParallel))
+  );
+  release.uploaded_assets = uploadResults;
 
   console.log(`\n==========================================================`);
   console.log(`      RELEASE PUBLISHED SUCCESSFULLY!                     `);

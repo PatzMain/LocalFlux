@@ -187,5 +187,50 @@ describe('GitHub Release Publisher', () => {
         })
       );
     });
+
+    it('supports parallel uploading mode for multiple assets simultaneously', async () => {
+      const apk1 = path.join(tempDir, 'asset1.apk');
+      const apk2 = path.join(tempDir, 'asset2.apk');
+      fs.writeFileSync(apk1, 'DATA-1');
+      fs.writeFileSync(apk2, 'DATA-2');
+
+      const asset1 = {
+        fileName: 'asset1.apk',
+        fullPath: apk1,
+        hash: 'hash1',
+        sizeBytes: 6,
+        sizeMb: '0.01',
+      };
+      const asset2 = {
+        fileName: 'asset2.apk',
+        fullPath: apk2,
+        hash: 'hash2',
+        sizeBytes: 6,
+        sizeMb: '0.01',
+      };
+
+      global.fetch = vi.fn().mockImplementation(async (url: string, init: any) => {
+        if (init?.body) {
+          for await (const _chunk of init.body) {}
+        }
+        const name = url.includes('asset1.apk') ? 'asset1.apk' : 'asset2.apk';
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ id: name === 'asset1.apk' ? 101 : 102, name, state: 'uploaded' }),
+        };
+      });
+
+      const template = 'https://uploads.github.com/repos/PatzMain/LocalFlux/releases/1/assets{?name,label}';
+      const results = await Promise.all([
+        uploadAssetWithTelemetry(template, 1, asset1, 'token-123', 3, true),
+        uploadAssetWithTelemetry(template, 1, asset2, 'token-123', 3, true),
+      ]);
+
+      expect(results).toHaveLength(2);
+      expect(results[0].id).toBe(101);
+      expect(results[1].id).toBe(102);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
   });
 });
