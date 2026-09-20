@@ -19,6 +19,18 @@ export interface MediaFormat {
   filesize?: number;
 }
 
+export interface TrackItem {
+  id: string;
+  position: number;
+  title: string;
+  artist: string;
+  album?: string;
+  duration_ms?: number;
+  thumbnail?: string;
+  preview_url?: string;
+  selected?: boolean;
+}
+
 export interface MediaInfo {
   url: string;
   provider: string;
@@ -28,6 +40,9 @@ export interface MediaInfo {
   duration?: number;
   formats: MediaFormat[];
   description?: string;
+  is_collection?: boolean;
+  collection_type?: "album" | "playlist";
+  tracks?: TrackItem[];
 }
 
 export interface DownloadRequest {
@@ -36,6 +51,8 @@ export interface DownloadRequest {
   title?: string;
   author?: string;
   thumbnail?: string;
+  album?: string;
+  track_number?: number;
   format: MediaFormatType;
   quality: MediaQuality;
   output_dir?: string;
