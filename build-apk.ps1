@@ -129,9 +129,9 @@ if ($SkipFrontend) {
 } else {
     Write-Host "  -> Running npm run build (tsc + vite)..." -ForegroundColor Cyan
     $npmCmd = if (Get-Command "npm.cmd" -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
-    $buildProc = Start-Process "cmd.exe" -ArgumentList "/c", "$npmCmd run build" -NoNewWindow -PassThru -Wait
-    if ($buildProc.ExitCode -ne 0) {
-        Write-Error "Frontend compilation failed with exit code $($buildProc.ExitCode)"
+    & cmd.exe /c "$npmCmd run build"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Frontend compilation failed with exit code $LASTEXITCODE"
     }
     Write-Host "  -> Frontend build completed." -ForegroundColor Green
 }
@@ -210,10 +210,9 @@ if ($shouldRebuildRust) {
     Write-Host "  -> Compiling Rust library for aarch64-linux-android with custom-protocol..." -ForegroundColor Cyan
     Push-Location $SrcTauriDir
     try {
-        $cargoArgs = @("build", "--target", "aarch64-linux-android", "--release", "--features", "custom-protocol")
-        $cargoProc = Start-Process "cargo" -ArgumentList $cargoArgs -NoNewWindow -PassThru -Wait
-        if ($cargoProc.ExitCode -ne 0) {
-            Write-Error "cargo build failed with exit code $($cargoProc.ExitCode)"
+        & cargo build --target aarch64-linux-android --release --features custom-protocol
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "cargo build failed with exit code $LASTEXITCODE"
         }
     } finally {
         Pop-Location
@@ -233,10 +232,9 @@ Write-Host "`n[4/5] Assembling Android release APK via Gradle..." -ForegroundCol
 Push-Location $AndroidProjectDir
 try {
     $gradlew = Join-Path $AndroidProjectDir "gradlew.bat"
-    $gradleArgs = @("assembleArm64Release", "--no-daemon")
-    $gradleProc = Start-Process $gradlew -ArgumentList $gradleArgs -NoNewWindow -PassThru -Wait
-    if ($gradleProc.ExitCode -ne 0) {
-        Write-Error "Gradle assembly failed with exit code $($gradleProc.ExitCode)"
+    & cmd.exe /c "`"$gradlew`" assembleArm64Release --no-daemon"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Gradle assembly failed with exit code $LASTEXITCODE"
     }
 } finally {
     Pop-Location
