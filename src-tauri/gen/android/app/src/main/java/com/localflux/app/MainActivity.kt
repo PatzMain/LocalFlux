@@ -36,7 +36,7 @@ class MainActivity : TauriActivity() {
 
     try {
       com.yausername.youtubedl_android.YoutubeDL.getInstance().init(this)
-      com.yausername.youtubedl_android.FFmpeg.getInstance().init(this)
+      com.yausername.ffmpeg.FFmpeg.getInstance().init(this)
 
       // Background engine update check
       kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
