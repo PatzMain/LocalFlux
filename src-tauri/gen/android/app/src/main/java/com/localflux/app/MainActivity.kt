@@ -68,6 +68,7 @@ class MainActivity : TauriActivity() {
       val bridge = SafBridge(this, webView)
       safBridge = bridge
       webView.addJavascriptInterface(bridge, "SafBridge")
+      webView.addJavascriptInterface(bridge, "AndroidSaf")
 
       val dlBridge = DownloaderBridge(this, webView)
       downloaderBridge = dlBridge

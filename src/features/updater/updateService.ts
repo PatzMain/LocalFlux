@@ -102,6 +102,51 @@ export function setStoredGitHubToken(token: string): void {
   }
 }
 
+export interface TokenValidationResult {
+  valid: boolean;
+  repoName?: string;
+  error?: string;
+}
+
+export async function validateGitHubToken(
+  token: string,
+  owner: string = DEFAULT_OWNER,
+  repo: string = DEFAULT_REPO
+): Promise<TokenValidationResult> {
+  const clean = token.trim();
+  if (!clean) {
+    return { valid: false, error: 'Token is empty.' };
+  }
+
+  try {
+    const response = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        Authorization: `Bearer ${clean}`,
+      },
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      return { valid: true, repoName: data.full_name || `${owner}/${repo}` };
+    }
+
+    if (response.status === 401) {
+      return { valid: false, error: 'Bad credentials or expired token.' };
+    }
+    if (response.status === 404 || response.status === 403) {
+      return {
+        valid: false,
+        error: `Token does not have read access to ${owner}/${repo}. Ensure repository permissions include 'Contents: Read'.`,
+      };
+    }
+    return { valid: false, error: `GitHub API error: ${response.status} ${response.statusText}` };
+  } catch (err: any) {
+    return { valid: false, error: err?.message || 'Network connection failed.' };
+  }
+}
+
 export async function checkForUpdate(
   token?: string,
   currentVersion: string = CURRENT_APP_VERSION,
@@ -110,7 +155,8 @@ export async function checkForUpdate(
 ): Promise<UpdateInfo | null> {
   const url = `https://api.github.com/repos/${owner}/${repo}/releases`;
   const headers: Record<string, string> = {
-    Accept: 'application/vnd.github.v3+json',
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
   };
 
   const effectiveToken = token?.trim() || getStoredGitHubToken();
@@ -164,25 +210,37 @@ export async function checkForUpdate(
   return null;
 }
 
+const getNativeBridge = () => {
+  if (typeof window === 'undefined') return null;
+  return window.SafBridge || window.AndroidSaf || null;
+};
+
 export function canInstallPackages(): boolean {
-  if (window.SafBridge && typeof window.SafBridge.canInstallPackages === 'function') {
-    return window.SafBridge.canInstallPackages();
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.canInstallPackages === 'function') {
+    return bridge.canInstallPackages();
   }
   return true;
 }
 
 export function openInstallPermissionSettings(): void {
-  if (window.SafBridge && typeof window.SafBridge.openInstallPermissionSettings === 'function') {
-    window.SafBridge.openInstallPermissionSettings();
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.openInstallPermissionSettings === 'function') {
+    bridge.openInstallPermissionSettings();
   }
 }
 
 export function cancelDownloadApk(): void {
-  if (window.SafBridge && typeof window.SafBridge.cancelDownload === 'function') {
+  const bridge = getNativeBridge();
+  if (bridge) {
     try {
-      window.SafBridge.cancelDownload();
+      if (typeof bridge.cancelApkDownload === 'function') {
+        bridge.cancelApkDownload();
+      } else if (typeof bridge.cancelDownload === 'function') {
+        bridge.cancelDownload();
+      }
     } catch (e) {
-      console.error('Failed to cancel download via SafBridge:', e);
+      console.error('Failed to cancel download via native bridge:', e);
     }
   }
 }
@@ -218,11 +276,12 @@ export function downloadApk(
     }
   };
 
-  if (window.SafBridge && typeof window.SafBridge.downloadApk === 'function') {
-    window.SafBridge.downloadApk(downloadUrl, authHeader, fileName);
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.downloadApk === 'function') {
+    bridge.downloadApk(downloadUrl, authHeader, fileName);
   } else {
     // Desktop or test environment fallback: simulate download or use Tauri invoke
-    console.log('[UpdateService] SafBridge unavailable, using desktop fallback simulation.');
+    console.log('[UpdateService] Native bridge unavailable, using desktop fallback simulation.');
     simulateDesktopDownload(fileName, onProgress);
   }
 
@@ -241,8 +300,9 @@ export function downloadApk(
 }
 
 export async function installApk(filePath: string): Promise<boolean> {
-  if (window.SafBridge && typeof window.SafBridge.installApk === 'function') {
-    return window.SafBridge.installApk(filePath);
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.installApk === 'function') {
+    return bridge.installApk(filePath);
   }
 
   try {

@@ -22,6 +22,7 @@ declare global {
     SafBridge?: {
       downloadApk: (downloadUrl: string, authHeader: string | null, fileName: string) => void;
       cancelDownload?: () => void;
+      cancelApkDownload?: () => boolean;
       installApk: (filePath: string) => boolean;
       canInstallPackages: () => boolean;
       openInstallPermissionSettings: () => void;
@@ -33,6 +34,16 @@ declare global {
         fileName: string,
         mimeType: string
       ) => string;
+    };
+    AndroidSaf?: {
+      downloadApk: (downloadUrl: string, authHeader: string | null, fileName: string) => void;
+      cancelDownload?: () => void;
+      cancelApkDownload?: () => boolean;
+      installApk: (filePath: string) => boolean;
+      canInstallPackages: () => boolean;
+      openInstallPermissionSettings: () => void;
+      pickDirectory?: () => void;
+      getDirectoryPresets?: () => string;
     };
     onApkDownloadProgress?: (
       bytes: number,

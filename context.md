@@ -20,8 +20,8 @@ src/
     converter/          # URL input, auto-detection, preview, format/quality controls, custom save location & presets
     downloads/          # Active downloads queue with progress, speed, ETA, cancel
     history/            # Download history with open/remove/clear
-    settings/           # Storage directory (SAF folder picker + presets), concurrency, diagnostics, emergency cleanup, updater settings
-    updater/            # In-app updater: updateService, useUpdateStore, UpdateDialog
+    settings/           # Storage directory (SAF folder picker + presets), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
+    updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
     registry.ts         # ProviderRegistry (youtube, spotify, direct)
@@ -59,7 +59,7 @@ src-tauri/
       MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
       DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, state & initDeferred synchronization, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
-      SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
+      SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
     app/localflux-release.jks         # Integrated Gradle release keystore

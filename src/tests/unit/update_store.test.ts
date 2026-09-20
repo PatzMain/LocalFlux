@@ -48,6 +48,51 @@ describe('Update Store (Zustand)', () => {
     expect(localStorage.getItem('localflux_github_pat')).toBe('ghp_test_token');
   });
 
+  it('validates and saves valid fine-grained token', async () => {
+    vi.spyOn(updateService, 'validateGitHubToken').mockResolvedValue({
+      valid: true,
+      repoName: 'PatzMain/LocalFlux',
+    });
+
+    const success = await useUpdateStore.getState().saveAndValidateToken('github_pat_valid123');
+    expect(success).toBe(true);
+
+    const state = useUpdateStore.getState();
+    expect(state.githubToken).toBe('github_pat_valid123');
+    expect(state.tokenValidationStatus).toBe('valid');
+    expect(state.tokenValidationError).toBeNull();
+    expect(localStorage.getItem('localflux_github_pat')).toBe('github_pat_valid123');
+  });
+
+  it('handles invalid token in saveAndValidateToken without saving', async () => {
+    vi.spyOn(updateService, 'validateGitHubToken').mockResolvedValue({
+      valid: false,
+      error: 'Token does not have read access.',
+    });
+
+    const success = await useUpdateStore.getState().saveAndValidateToken('github_pat_invalid');
+    expect(success).toBe(false);
+
+    const state = useUpdateStore.getState();
+    expect(state.tokenValidationStatus).toBe('invalid');
+    expect(state.tokenValidationError).toBe('Token does not have read access.');
+  });
+
+  it('clears token on clearToken()', () => {
+    useUpdateStore.setState({
+      githubToken: 'github_pat_test',
+      tokenValidationStatus: 'valid',
+    });
+    localStorage.setItem('localflux_github_pat', 'github_pat_test');
+
+    useUpdateStore.getState().clearToken();
+
+    const state = useUpdateStore.getState();
+    expect(state.githubToken).toBe('');
+    expect(state.tokenValidationStatus).toBe('idle');
+    expect(localStorage.getItem('localflux_github_pat')).toBeNull();
+  });
+
   it('checks for update and opens dialog when newer version is found', async () => {
     const mockUpdate = {
       version: '0.2.0',

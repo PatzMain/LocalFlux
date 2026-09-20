@@ -8,7 +8,9 @@ import {
   canInstallPackages,
   openInstallPermissionSettings,
   downloadApk,
+  cancelDownloadApk,
   installApk,
+  validateGitHubToken,
   getStoredGitHubToken,
   setStoredGitHubToken,
 } from '../../features/updater/updateService';
@@ -32,6 +34,7 @@ describe('Update Service', () => {
     storageMock.clear();
     vi.restoreAllMocks();
     delete (window as any).SafBridge;
+    delete (window as any).AndroidSaf;
   });
 
   afterEach(() => {
@@ -260,6 +263,101 @@ describe('Update Service', () => {
       expect(update).not.toBeNull();
       expect(update?.assetName).toBe('LocalFlux-v0.5.0.apk');
       expect(update?.downloadUrl).toBe('https://versioned.apk');
+    });
+
+    it('uses window.AndroidSaf as fallback when window.SafBridge is not defined', async () => {
+      const mockInstall = vi.fn().mockReturnValue(true);
+      const mockCanInstall = vi.fn().mockReturnValue(true);
+      const mockOpenSettings = vi.fn();
+      const mockCancelApk = vi.fn();
+
+      window.AndroidSaf = {
+        installApk: mockInstall,
+        canInstallPackages: mockCanInstall,
+        openInstallPermissionSettings: mockOpenSettings,
+        downloadApk: vi.fn(),
+        cancelApkDownload: mockCancelApk,
+      };
+
+      expect(canInstallPackages()).toBe(true);
+      expect(mockCanInstall).toHaveBeenCalled();
+
+      openInstallPermissionSettings();
+      expect(mockOpenSettings).toHaveBeenCalled();
+
+      const result = await installApk('/path/to/apk.apk');
+      expect(result).toBe(true);
+      expect(mockInstall).toHaveBeenCalledWith('/path/to/apk.apk');
+
+      cancelDownloadApk();
+      expect(mockCancelApk).toHaveBeenCalled();
+    });
+  });
+
+  describe('validateGitHubToken', () => {
+    it('returns error if token is empty or whitespace', async () => {
+      const resEmpty = await validateGitHubToken('');
+      expect(resEmpty.valid).toBe(false);
+      expect(resEmpty.error).toMatch(/empty/i);
+
+      const resWhitespace = await validateGitHubToken('   ');
+      expect(resWhitespace.valid).toBe(false);
+      expect(resWhitespace.error).toMatch(/empty/i);
+    });
+
+    it('sends correct GitHub REST API headers and succeeds with fine-grained PAT', async () => {
+      let capturedUrl = '';
+      let capturedHeaders: Record<string, string> = {};
+
+      global.fetch = vi.fn().mockImplementation(async (url: string, options: any) => {
+        capturedUrl = url;
+        capturedHeaders = options.headers;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ full_name: 'PatzMain/LocalFlux' }),
+        };
+      });
+
+      const res = await validateGitHubToken('github_pat_11TESTTOKEN999', 'PatzMain', 'LocalFlux');
+      expect(res.valid).toBe(true);
+      expect(res.repoName).toBe('PatzMain/LocalFlux');
+      expect(capturedUrl).toBe('https://api.github.com/repos/PatzMain/LocalFlux');
+      expect(capturedHeaders['Accept']).toBe('application/vnd.github+json');
+      expect(capturedHeaders['X-GitHub-Api-Version']).toBe('2022-11-28');
+      expect(capturedHeaders['Authorization']).toBe('Bearer github_pat_11TESTTOKEN999');
+    });
+
+    it('handles 401 Unauthorized with credential error', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+      } as any);
+
+      const res = await validateGitHubToken('github_pat_invalid');
+      expect(res.valid).toBe(false);
+      expect(res.error).toMatch(/bad credentials/i);
+    });
+
+    it('handles 404 or 403 with permission guidance', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+      } as any);
+
+      const res = await validateGitHubToken('github_pat_scoped_wrong');
+      expect(res.valid).toBe(false);
+      expect(res.error).toMatch(/read access/i);
+    });
+
+    it('handles fetch exceptions cleanly', async () => {
+      global.fetch = vi.fn().mockRejectedValue(new Error('Network offline'));
+
+      const res = await validateGitHubToken('github_pat_valid');
+      expect(res.valid).toBe(false);
+      expect(res.error).toBe('Network offline');
     });
   });
 });

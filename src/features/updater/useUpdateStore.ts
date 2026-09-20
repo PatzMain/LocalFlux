@@ -10,9 +10,12 @@ import {
   setStoredGitHubToken,
   canInstallPackages,
   openInstallPermissionSettings,
+  validateGitHubToken,
   CURRENT_APP_VERSION,
 } from './updateService';
 import { UpdateInfo, ApkDownloadProgress } from './types';
+
+export type TokenValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid';
 
 interface UpdateState {
   hasUpdate: boolean;
@@ -28,6 +31,8 @@ interface UpdateState {
   error: string | null;
   isDialogOpen: boolean;
   githubToken: string;
+  tokenValidationStatus: TokenValidationStatus;
+  tokenValidationError: string | null;
   canInstall: boolean;
   statusMessage: string | null;
 
@@ -40,6 +45,8 @@ interface UpdateState {
   openDialog: () => void;
   closeDialog: () => void;
   setGithubToken: (token: string) => void;
+  saveAndValidateToken: (token: string) => Promise<boolean>;
+  clearToken: () => void;
   requestInstallPermission: () => void;
 }
 
@@ -61,12 +68,66 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   error: null,
   isDialogOpen: false,
   githubToken: getStoredGitHubToken(),
+  tokenValidationStatus: 'idle',
+  tokenValidationError: null,
   canInstall: true,
   statusMessage: null,
 
   setGithubToken: (token: string) => {
     setStoredGitHubToken(token);
-    set({ githubToken: token });
+    set({
+      githubToken: token,
+      tokenValidationStatus: 'idle',
+      tokenValidationError: null,
+    });
+  },
+
+  saveAndValidateToken: async (token: string) => {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setStoredGitHubToken('');
+      set({
+        githubToken: '',
+        tokenValidationStatus: 'idle',
+        tokenValidationError: null,
+      });
+      return true;
+    }
+
+    set({ tokenValidationStatus: 'validating', tokenValidationError: null });
+    try {
+      const result = await validateGitHubToken(trimmed);
+      if (result.valid) {
+        setStoredGitHubToken(trimmed);
+        set({
+          githubToken: trimmed,
+          tokenValidationStatus: 'valid',
+          tokenValidationError: null,
+        });
+        return true;
+      } else {
+        set({
+          tokenValidationStatus: 'invalid',
+          tokenValidationError: result.error || 'Token validation failed.',
+        });
+        return false;
+      }
+    } catch (e: any) {
+      set({
+        tokenValidationStatus: 'invalid',
+        tokenValidationError: e?.message || 'Failed to validate token.',
+      });
+      return false;
+    }
+  },
+
+  clearToken: () => {
+    setStoredGitHubToken('');
+    set({
+      githubToken: '',
+      tokenValidationStatus: 'idle',
+      tokenValidationError: null,
+    });
   },
 
   check: async (manual = false) => {

@@ -221,6 +221,12 @@ class SafBridge(
     }
 
     @JavascriptInterface
+    fun cancelApkDownload(): Boolean {
+        cancelDownload()
+        return true
+    }
+
+    @JavascriptInterface
     fun installApk(filePath: String): Boolean {
         val file = File(filePath)
         if (!file.exists()) {
@@ -309,6 +315,7 @@ class SafBridge(
 
                 if (!currentAuth.isNullOrBlank()) {
                     connection.setRequestProperty("Authorization", currentAuth)
+                    connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 }
                 connection.setRequestProperty("User-Agent", "LocalFlux-Android-Updater")
                 connection.setRequestProperty("Accept", "application/octet-stream")

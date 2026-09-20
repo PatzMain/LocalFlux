@@ -1,18 +1,16 @@
 import React from 'react';
 import {
-  ArrowUpCircle,
+  Sparkles,
   Download,
-  X,
-  Clock,
   CheckCircle2,
-  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
   ShieldAlert,
   Loader2,
+  XCircle,
+  X,
 } from 'lucide-react';
 import { useUpdateStore } from './useUpdateStore';
-import { Button } from '../../components/ui/Button';
-import { Badge } from '../../components/ui/Badge';
-import { ProgressBar } from '../../components/ui/ProgressBar';
 import { formatBytes } from '../../utils/formatters';
 import { CURRENT_APP_VERSION } from './updateService';
 
@@ -24,7 +22,6 @@ export const UpdateDialog: React.FC = () => {
     downloadProgress,
     downloadedBytes,
     totalBytes,
-    downloadSpeed,
     downloadedFilePath,
     isInstalling,
     error,
@@ -41,160 +38,231 @@ export const UpdateDialog: React.FC = () => {
     return null;
   }
 
-  const isDownloaded = Boolean(downloadedFilePath);
+  const isReady = Boolean(downloadedFilePath) && !isDownloading;
+  const isError = Boolean(error);
+
+  const formattedDate = updateInfo.publishedAt
+    ? new Date(updateInfo.publishedAt).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-slate-800/80 bg-slate-900/50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <ArrowUpCircle className="w-5 h-5" />
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
+              <Sparkles className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">
-                {isDownloaded ? 'Update Ready to Install' : 'New Version Available'}
+                {isDownloading
+                  ? 'Downloading Update...'
+                  : isReady
+                  ? 'Ready to Install'
+                  : isInstalling
+                  ? 'Installing Update...'
+                  : isError
+                  ? 'Update Problem'
+                  : 'Update Available'}
               </h2>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-xs text-slate-400">v{CURRENT_APP_VERSION}</span>
-                <span className="text-xs text-slate-500">→</span>
-                <Badge variant="primary" className="text-[10px] py-0 px-1.5 font-bold">
-                  v{updateInfo.version}
-                </Badge>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
+                <span className="text-blue-400 font-bold text-xs">v{updateInfo.version}</span>
               </div>
             </div>
           </div>
-          <button
-            onClick={closeDialog}
-            disabled={isDownloading || isInstalling}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors disabled:opacity-40"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Latest
+            </span>
+            <button
+              onClick={isDownloading ? cancelDownload : closeDialog}
+              disabled={isInstalling}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors disabled:opacity-40"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          {/* Metadata Badges */}
-          <div className="flex items-center justify-between text-xs text-slate-400 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
-            <span>Package Size</span>
-            <span className="font-semibold text-slate-200">
+        <div className="p-4 space-y-4 overflow-y-auto flex-1 text-slate-200">
+          {/* Metadata Card */}
+          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
+            <span className="text-slate-400">Release Details</span>
+            <span className="text-slate-300 font-medium">
+              {formattedDate ? `${formattedDate} · ` : ''}
               {formatBytes(updateInfo.assetSize)}
             </span>
           </div>
 
-          {/* Unknown sources permission notice */}
-          {!canInstall && (
+          {/* Status Content */}
+          {isDownloading ? (
+            <div className="space-y-3 py-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Downloading update package...</span>
+                <span className="font-mono text-slate-200 font-bold">{downloadProgress}%</span>
+              </div>
+
+              {/* Progress Track */}
+              <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-800">
+                <div
+                  className="h-full bg-gradient-to-r from-blue-600 via-indigo-500 to-sky-400 rounded-full transition-all duration-200"
+                  style={{ width: `${Math.max(3, downloadProgress)}%` }}
+                />
+              </div>
+
+              <div className="flex justify-between text-[11px] text-slate-500 font-mono">
+                <span>{formatBytes(downloadedBytes)}</span>
+                <span>{formatBytes(totalBytes || updateInfo.assetSize)}</span>
+              </div>
+            </div>
+          ) : isReady ? (
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 space-y-1.5">
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <span>Package Download Complete</span>
+              </div>
+              <p className="text-xs text-emerald-300/80 leading-relaxed">
+                The updated APK has been downloaded and verified. Click below to launch the Android Package Installer.
+              </p>
+            </div>
+          ) : isInstalling ? (
+            <div className="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-200 space-y-1.5">
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+                <span>Launching Android Package Installer...</span>
+              </div>
+              <p className="text-xs text-sky-300/80 leading-relaxed">
+                Please confirm the update on the system prompt to preserve your settings and complete installation.
+              </p>
+            </div>
+          ) : isError ? (
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-2">
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <AlertTriangle className="w-4 h-4 text-rose-400" />
+                <span>Update Encountered an Issue</span>
+              </div>
+              <p className="text-xs text-rose-300/90 font-mono break-all">{error}</p>
+
+              {!canInstall && (
+                <button
+                  type="button"
+                  onClick={requestInstallPermission}
+                  className="w-full mt-2 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-semibold text-rose-200 border border-rose-500/40 transition-colors"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Enable "Install Unknown Apps" in Settings
+                </button>
+              )}
+            </div>
+          ) : (
+            /* Release Notes / Changelog */
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-400">What's New in this Version</label>
+              <div className="max-h-48 overflow-y-auto p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-300 leading-relaxed font-sans whitespace-pre-wrap">
+                {updateInfo.releaseNotes || 'No release notes provided.'}
+              </div>
+            </div>
+          )}
+
+          {/* Unknown sources permission banner when not in error state */}
+          {!canInstall && !isError && (
             <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-2">
               <div className="flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-200">
                   <p className="font-semibold">Install Permission Required</p>
                   <p className="text-[11px] text-amber-300/80 mt-0.5">
-                    Android requires permission to update from unknown app sources.
+                    Android requires permission to install APK updates from outside Google Play.
                   </p>
                 </div>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
+              <button
+                type="button"
                 onClick={requestInstallPermission}
-                className="w-full text-xs"
+                className="w-full py-1.5 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-xs font-semibold text-amber-200 border border-amber-500/40 transition-colors"
               >
                 Enable in Settings
-              </Button>
-            </div>
-          )}
-
-          {/* Release Notes */}
-          <div className="space-y-1.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Changelog
-            </h3>
-            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 font-mono max-h-36 overflow-y-auto whitespace-pre-wrap leading-relaxed">
-              {updateInfo.releaseNotes || 'Bug fixes and performance improvements.'}
-            </div>
-          </div>
-
-          {/* Download Progress Bar & Speed */}
-          {isDownloading && (
-            <div className="space-y-2 pt-2 border-t border-slate-800/60">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Downloading package...</span>
-                <span className="font-semibold text-blue-400">{downloadSpeed} ({downloadProgress}%)</span>
-              </div>
-              <ProgressBar progress={downloadProgress} className="h-2.5" />
-              <div className="flex justify-between text-[11px] text-slate-500">
-                <span>{formatBytes(downloadedBytes)}</span>
-                <span>{formatBytes(totalBytes || updateInfo.assetSize)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Error Banner */}
-          {error && (
-            <div className="flex items-center gap-2 p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />
-              <span className="flex-1">{error}</span>
+              </button>
             </div>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-800/80 bg-slate-900/50 flex flex-col gap-2">
-          {isDownloaded ? (
-            <Button
-              variant="primary"
-              size="md"
+        <div className="p-4 border-t border-slate-800/80 bg-slate-900/50 flex items-center gap-2">
+          {isDownloading ? (
+            <button
+              type="button"
+              onClick={cancelDownload}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-colors"
+            >
+              <XCircle className="w-4 h-4 text-slate-400" />
+              Cancel Download
+            </button>
+          ) : isReady ? (
+            <button
+              type="button"
               onClick={install}
               disabled={isInstalling}
-              className="w-full gap-2 font-bold"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-950/40 transition-all disabled:opacity-50"
             >
               {isInstalling ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Launching Installer...
+                  <span>Launching Installer...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  Install & Relaunch Update
+                  <span>Install Update Now</span>
                 </>
               )}
-            </Button>
-          ) : isDownloading ? (
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={cancelDownload}
-              className="w-full gap-2 text-rose-400 hover:text-rose-300"
-            >
-              <X className="w-4 h-4" />
-              Cancel Download
-            </Button>
-          ) : (
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={snooze}
-                className="flex-1 gap-1.5 text-xs text-slate-300"
+            </button>
+          ) : isError ? (
+            <>
+              <button
+                type="button"
+                onClick={closeDialog}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition-colors"
               >
-                <Clock className="w-3.5 h-3.5" />
-                Remind Later (24h)
-              </Button>
-              <Button
-                variant="primary"
-                size="md"
+                Close
+              </button>
+              <button
+                type="button"
                 onClick={startDownload}
-                className="flex-1 gap-1.5 text-xs font-bold"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={snooze}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+              >
+                Later (24h)
+              </button>
+              <button
+                type="button"
+                onClick={startDownload}
+                className="flex-[1.4] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-blue-950/40 transition-all"
+              >
+                <Download className="w-4 h-4" />
                 Update Now
-              </Button>
-            </div>
+              </button>
+            </>
           )}
         </div>
       </div>
