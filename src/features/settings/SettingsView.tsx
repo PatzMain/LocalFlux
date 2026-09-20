@@ -1,10 +1,13 @@
 import React, { useEffect } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   Folder,
   FolderOpen,
   HardDrive,
+  Loader2,
   RefreshCw,
   Server,
   Trash2,
@@ -25,6 +28,8 @@ export const SettingsView: React.FC = () => {
     presets,
     systemInfo,
     displayPath,
+    storageStatus,
+    storageCheckLoading,
     fetchSettings,
     fetchPresets,
     setDownloadDirectory,
@@ -82,10 +87,46 @@ export const SettingsView: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Storage Location Settings */}
         <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 space-y-4 shadow-xl backdrop-blur-xl">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Folder className="size-4 text-sky-400" />
-            <span>Default Download Location</span>
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Folder className="size-4 text-sky-400" />
+              <span>Default Download Location</span>
+            </h3>
+
+            {/* Live Connection Badge */}
+            <div className="shrink-0 flex items-center gap-1.5 font-sans">
+              {storageCheckLoading ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
+                  <Loader2 className="size-3 animate-spin" />
+                  <span>Verifying</span>
+                </span>
+              ) : storageStatus?.writable ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                  <Check className="size-3" />
+                  <span>Connected</span>
+                </span>
+              ) : storageStatus && !storageStatus.writable ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full">
+                    <AlertCircle className="size-3" />
+                    <span>Permission Needed</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDirectorySelect}
+                    className="text-[11px] text-sky-400 hover:text-sky-300 underline font-semibold"
+                  >
+                    Grant
+                  </button>
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-white/[0.05] border border-white/10 px-2 py-0.5 rounded-full">
+                  <Check className="size-3" />
+                  <span>Ready</span>
+                </span>
+              )}
+            </div>
+          </div>
 
           <div className="space-y-2">
             <label className="text-xs text-slate-300 font-medium">Target Storage Path</label>
@@ -107,6 +148,11 @@ export const SettingsView: React.FC = () => {
                 <span>Browse</span>
               </Button>
             </div>
+            {storageStatus && !storageStatus.writable && storageStatus.error && (
+              <p className="text-[11px] text-rose-400 leading-snug">
+                {storageStatus.error}
+              </p>
+            )}
           </div>
 
           {/* Quick Presets */}
