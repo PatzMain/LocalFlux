@@ -20,12 +20,16 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class DownloaderBridge(
     private val context: Context,
     private val webView: WebView
 ) {
     companion object {
+        private val downloadSemaphore = Semaphore(1)
+
         @Volatile
         var isReady: Boolean = false
             private set
@@ -152,153 +156,236 @@ class DownloaderBridge(
         outputDirStr: String?,
         jobId: String
     ): String {
+        return startDownloadWithMeta(url, format, quality, outputDirStr, jobId, null)
+    }
+
+    @JavascriptInterface
+    fun startDownloadWithMeta(
+        url: String,
+        format: String,
+        quality: String,
+        outputDirStr: String?,
+        jobId: String,
+        metaJson: String?
+    ): String {
         synchronized(activeJobIds) {
             activeJobIds.add(jobId)
         }
 
-        scope.launch(Dispatchers.IO) {
-            var finalOutputPath = ""
+        var isSpotify = false
+        var spotifyTitle: String? = null
+        var spotifyArtist: String? = null
+        var spotifyAlbum: String? = null
+
+        if (!metaJson.isNullOrBlank()) {
             try {
-                // If engine is still initializing in background, await readiness (up to 25s)
-                if (!isReady && isInitializing) {
-                    emitEventToFrontend(jobId, "downloading", 2f, "Initializing engine...", "--:--", 0, 0, null)
-                    withTimeoutOrNull(25_000L) {
-                        initDeferred.await()
-                    }
+                val metaObj = JSONObject(metaJson)
+                if (metaObj.optString("provider") == "spotify") {
+                    isSpotify = true
                 }
+                spotifyTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
+                spotifyArtist = metaObj.optString("author").takeIf { it.isNotBlank() }
+                spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
+            } catch (_: Exception) {}
+        }
+        if (url.contains("open.spotify.com")) {
+            isSpotify = true
+        }
 
-                if (!isReady) {
-                    val errMsg = initError ?: "Media engine initialization failed or timed out. Please check storage and restart."
-                    emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, errMsg)
-                    return@launch
-                }
-
-                // Temporary working dir for atomicity
-                val cacheDir = File(context.cacheDir, "localflux_scratch_$jobId")
-                if (!cacheDir.exists()) cacheDir.mkdirs()
-
-                val request = YoutubeDLRequest(url.trim())
-                request.addOption("--no-playlist")
-                request.addOption("--no-warnings")
-                request.addOption("-o", "${cacheDir.absolutePath}/%(title)s.%(ext)s")
-
-                if (format.equals("mp3", ignoreCase = true)) {
-                    request.addOption("-x")
-                    request.addOption("--audio-format", "mp3")
-                    request.addOption("--add-metadata")
-                    when (quality.lowercase()) {
-                        "medium" -> request.addOption("--audio-quality", "4")
-                        "low" -> request.addOption("--audio-quality", "8")
-                        else -> request.addOption("--audio-quality", "0")
-                    }
-                } else {
-                    request.addOption("--merge-output-format", "mp4")
-                    // Prioritize H.264 (avc1) video and AAC (mp4a) audio for universal hardware acceleration across all Android devices
-                    val formatStr = when (quality.lowercase()) {
-                        "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
-                        "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
-                        "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
-                        else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-                    }
-                    request.addOption("-f", formatStr)
-                    request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
-                }
-
-                // Notify start
-                updateForegroundService(url, "Downloading media...", 5)
-                emitEventToFrontend(jobId, "downloading", 5f, "0 MB/s", "--:--", 0, 0, null)
-
-                // Execute via bundled engine
-                val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
-                    val speed = parseSpeedFromLine(line)
-                    val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
-                    updateForegroundService(url, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
-                    emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
-                }
-
-                // Relocate produced file to target directory
-                val producedFile = cacheDir.listFiles()?.firstOrNull {
-                    if (format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
-                    else it.name.endsWith(".mp4", ignoreCase = true)
-                }
-
-                if (producedFile == null || !producedFile.exists() || producedFile.length() == 0L) {
-                    throw IllegalStateException("Produced media file not found or is 0 bytes")
-                }
-
-                // Verify basic container header validity
-                val isValid = if (format.equals("mp3", ignoreCase = true)) {
-                    isMp3HeaderValid(producedFile)
-                } else {
-                    isMp4HeaderValid(producedFile)
-                }
-                if (!isValid) {
-                    throw IllegalStateException("Produced file failed media container validity check")
-                }
-
-                // Write to target destination: SD Card SAF URI or Standard Filesystem
-                val isSaf = outputDirStr?.startsWith("content://") == true
-                if (isSaf && outputDirStr != null) {
-                    val treeUri = Uri.parse(outputDirStr)
-                    val mimeType = if (format.equals("mp3", ignoreCase = true)) "audio/mpeg" else "video/mp4"
-
-                    val docId = DocumentsContract.getTreeDocumentId(treeUri)
-                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-
-                    val newDocUri = DocumentsContract.createDocument(
-                        context.contentResolver,
-                        parentDocUri,
-                        mimeType,
-                        producedFile.name
-                    ) ?: throw IOException("Failed to create document in SAF folder: $outputDirStr")
-
-                    context.contentResolver.openOutputStream(newDocUri)?.use { output ->
-                        producedFile.inputStream().use { input ->
-                            input.copyTo(output)
-                        }
-                    } ?: throw IOException("Failed to open output stream for SAF document")
-
-                    finalOutputPath = newDocUri.toString()
-                    emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", producedFile.length(), producedFile.length(), finalOutputPath)
-                } else {
-                    // Standard filesystem path (e.g. Internal Storage preset)
-                    val targetDir = if (!outputDirStr.isNullOrBlank()) {
-                        File(outputDirStr)
-                    } else {
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    if (!targetDir.exists()) {
-                        targetDir.mkdirs()
-                    }
-
-                    val destFile = resolveUniqueFile(targetDir, producedFile.name)
-                    producedFile.copyTo(destFile, overwrite = true)
-                    finalOutputPath = destFile.absolutePath
-
-                    try {
-                        val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-                        mediaScanIntent.data = Uri.fromFile(destFile)
-                        context.sendBroadcast(mediaScanIntent)
-                    } catch (_: Exception) {}
-
-                    emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", destFile.length(), destFile.length(), finalOutputPath)
-                }
-
-            } catch (t: Throwable) {
-                val isCancelled = !activeJobIds.contains(jobId) || t.message?.contains("destroy", ignoreCase = true) == true
-                if (isCancelled) {
+        scope.launch(Dispatchers.IO) {
+            downloadSemaphore.withPermit {
+                // Verify job wasn't cancelled while waiting in queue
+                val stillActive = synchronized(activeJobIds) { activeJobIds.contains(jobId) }
+                if (!stillActive) {
                     emitEventToFrontend(jobId, "cancelled", 0f, "Cancelled", "0s", 0, 0, null, "Cancelled by user")
-                } else {
-                    emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, t.message ?: "Download failed")
+                    return@withPermit
                 }
-            } finally {
-                synchronized(activeJobIds) {
-                    activeJobIds.remove(jobId)
-                }
-                stopForegroundService()
+
+                var finalOutputPath = ""
                 try {
-                    File(context.cacheDir, "localflux_scratch_$jobId").deleteRecursively()
-                } catch (_: Throwable) {}
+                    // If engine is still initializing in background, await readiness (up to 25s)
+                    if (!isReady && isInitializing) {
+                        emitEventToFrontend(jobId, "downloading", 2f, "Initializing engine...", "--:--", 0, 0, null)
+                        withTimeoutOrNull(25_000L) {
+                            initDeferred.await()
+                        }
+                    }
+
+                    if (!isReady) {
+                        val errMsg = initError ?: "Media engine initialization failed or timed out. Please check storage and restart."
+                        emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, errMsg)
+                        return@withPermit
+                    }
+
+                    // Temporary working dir for atomicity
+                    val cacheDir = File(context.cacheDir, "localflux_scratch_$jobId")
+                    if (!cacheDir.exists()) cacheDir.mkdirs()
+
+                    val targetUrl = if (isSpotify) {
+                        if (!spotifyArtist.isNullOrBlank() && !spotifyTitle.isNullOrBlank()) {
+                            "ytsearch1:$spotifyArtist - $spotifyTitle Official Audio"
+                        } else if (!spotifyTitle.isNullOrBlank()) {
+                            "ytsearch1:$spotifyTitle Official Audio"
+                        } else {
+                            "ytsearch1:${url.trim()}"
+                        }
+                    } else {
+                        url.trim()
+                    }
+
+                    val outputPattern = if (isSpotify) {
+                        val cleanName = if (!spotifyArtist.isNullOrBlank() && !spotifyTitle.isNullOrBlank()) {
+                            "$spotifyArtist - $spotifyTitle".replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                        } else if (!spotifyTitle.isNullOrBlank()) {
+                            spotifyTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                        } else {
+                            "spotify_$jobId"
+                        }
+                        "${cacheDir.absolutePath}/$cleanName.%(ext)s"
+                    } else {
+                        "${cacheDir.absolutePath}/%(title)s.%(ext)s"
+                    }
+
+                    val request = YoutubeDLRequest(targetUrl)
+                    request.addOption("--no-playlist")
+                    request.addOption("--no-warnings")
+                    request.addOption("-o", outputPattern)
+
+                    if (isSpotify || format.equals("mp3", ignoreCase = true)) {
+                        request.addOption("-x")
+                        request.addOption("--audio-format", "mp3")
+                        request.addOption("--add-metadata")
+                        request.addOption("--embed-thumbnail")
+                        when (quality.lowercase()) {
+                            "medium" -> request.addOption("--audio-quality", "4")
+                            "low" -> request.addOption("--audio-quality", "8")
+                            else -> request.addOption("--audio-quality", "0")
+                        }
+                        if (isSpotify) {
+                            if (!spotifyTitle.isNullOrBlank()) {
+                                request.addOption("--postprocessor-args", "ffmpeg:-metadata title=\"${spotifyTitle.replace("\"", "\\\"")}\"")
+                            }
+                            if (!spotifyArtist.isNullOrBlank()) {
+                                request.addOption("--postprocessor-args", "ffmpeg:-metadata artist=\"${spotifyArtist.replace("\"", "\\\"")}\"")
+                            }
+                            if (!spotifyAlbum.isNullOrBlank()) {
+                                request.addOption("--postprocessor-args", "ffmpeg:-metadata album=\"${spotifyAlbum.replace("\"", "\\\"")}\"")
+                            }
+                        }
+                    } else {
+                        request.addOption("--merge-output-format", "mp4")
+                        // Prioritize H.264 (avc1) video and AAC (mp4a) audio for universal hardware acceleration across all Android devices
+                        val formatStr = when (quality.lowercase()) {
+                            "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
+                            "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
+                            "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
+                            else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+                        }
+                        request.addOption("-f", formatStr)
+                        request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
+                    }
+
+                    // Notify start
+                    val displayLabel = if (isSpotify && !spotifyTitle.isNullOrBlank()) {
+                        if (!spotifyArtist.isNullOrBlank()) "$spotifyArtist - $spotifyTitle" else spotifyTitle
+                    } else {
+                        url
+                    }
+                    updateForegroundService(displayLabel, "Downloading media...", 5)
+                    emitEventToFrontend(jobId, "downloading", 5f, "0 MB/s", "--:--", 0, 0, null)
+
+                    // Execute via bundled engine
+                    val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
+                        val speed = parseSpeedFromLine(line)
+                        val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
+                        updateForegroundService(displayLabel, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
+                        emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
+                    }
+
+                    // Relocate produced file to target directory
+                    val producedFile = cacheDir.listFiles()?.firstOrNull {
+                        if (isSpotify || format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
+                        else it.name.endsWith(".mp4", ignoreCase = true)
+                    }
+
+                    if (producedFile == null || !producedFile.exists() || producedFile.length() == 0L) {
+                        throw IllegalStateException("Produced media file not found or is 0 bytes")
+                    }
+
+                    // Verify basic container header validity
+                    val isValid = if (isSpotify || format.equals("mp3", ignoreCase = true)) {
+                        isMp3HeaderValid(producedFile)
+                    } else {
+                        isMp4HeaderValid(producedFile)
+                    }
+                    if (!isValid) {
+                        throw IllegalStateException("Produced file failed media container validity check")
+                    }
+
+                    // Write to target destination: SD Card SAF URI or Standard Filesystem
+                    val isSaf = outputDirStr?.startsWith("content://") == true
+                    if (isSaf && outputDirStr != null) {
+                        val treeUri = Uri.parse(outputDirStr)
+                        val mimeType = if (isSpotify || format.equals("mp3", ignoreCase = true)) "audio/mpeg" else "video/mp4"
+
+                        val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+                        val newDocUri = DocumentsContract.createDocument(
+                            context.contentResolver,
+                            parentDocUri,
+                            mimeType,
+                            producedFile.name
+                        ) ?: throw IOException("Failed to create document in SAF folder: $outputDirStr")
+
+                        context.contentResolver.openOutputStream(newDocUri)?.use { output ->
+                            producedFile.inputStream().use { input ->
+                                input.copyTo(output)
+                            }
+                        } ?: throw IOException("Failed to open output stream for SAF document")
+
+                        finalOutputPath = newDocUri.toString()
+                        emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", producedFile.length(), producedFile.length(), finalOutputPath)
+                    } else {
+                        // Standard filesystem path (e.g. Internal Storage preset)
+                        val targetDir = if (!outputDirStr.isNullOrBlank()) {
+                            File(outputDirStr)
+                        } else {
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        if (!targetDir.exists()) {
+                            targetDir.mkdirs()
+                        }
+
+                        val destFile = resolveUniqueFile(targetDir, producedFile.name)
+                        producedFile.copyTo(destFile, overwrite = true)
+                        finalOutputPath = destFile.absolutePath
+
+                        try {
+                            val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
+                            mediaScanIntent.data = Uri.fromFile(destFile)
+                            context.sendBroadcast(mediaScanIntent)
+                        } catch (_: Exception) {}
+
+                        emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", destFile.length(), destFile.length(), finalOutputPath)
+                    }
+
+                } catch (t: Throwable) {
+                    val isCancelled = !activeJobIds.contains(jobId) || t.message?.contains("destroy", ignoreCase = true) == true
+                    if (isCancelled) {
+                        emitEventToFrontend(jobId, "cancelled", 0f, "Cancelled", "0s", 0, 0, null, "Cancelled by user")
+                    } else {
+                        emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, t.message ?: "Download failed")
+                    }
+                } finally {
+                    synchronized(activeJobIds) {
+                        activeJobIds.remove(jobId)
+                    }
+                    stopForegroundService()
+                    try {
+                        File(context.cacheDir, "localflux_scratch_$jobId").deleteRecursively()
+                    } catch (_: Throwable) {}
+                }
             }
         }
 

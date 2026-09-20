@@ -57,6 +57,41 @@ describe("Android DownloaderBridge IPC Integration", () => {
     expect(res.source_url).toBe("https://youtu.be/testvideo123");
   });
 
+  it("delegates start_download with metadata to DownloaderBridge on Android", async () => {
+    const startDownloadWithMetaMock = vi.fn().mockReturnValue(JSON.stringify({ status: "downloading" }));
+    (window as any).DownloaderBridge = {
+      startDownload: vi.fn(),
+      startDownloadWithMeta: startDownloadWithMetaMock,
+      cancelDownload: vi.fn(),
+      checkEngineStatus: vi.fn(),
+      updateEngine: vi.fn(),
+    };
+
+    const res: any = await safeInvoke("start_download", {
+      request: {
+        url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+        provider: "spotify",
+        title: "Girls Just Want to Have Fun",
+        author: "Cyndi Lauper",
+        album: "She's So Unusual",
+        format: "mp3",
+        quality: "best",
+        output_dir: "/storage/emulated/0/Download",
+      },
+    });
+
+    expect(startDownloadWithMetaMock).toHaveBeenCalledWith(
+      "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      "mp3",
+      "best",
+      "/storage/emulated/0/Download",
+      expect.stringMatching(/^job-/),
+      expect.stringContaining('"provider":"spotify"')
+    );
+    expect(res.title).toBe("Cyndi Lauper - Girls Just Want to Have Fun");
+    expect(res.status).toBe("downloading");
+  });
+
   it("delegates cancel_download to DownloaderBridge on Android", async () => {
     const cancelMock = vi.fn().mockReturnValue(true);
     (window as any).DownloaderBridge = {

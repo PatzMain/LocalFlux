@@ -28,6 +28,7 @@ pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {
                         duration: None,
                         formats: Vec::new(),
                         description: Some("Extracted via YouTube provider".to_string()),
+                        ..Default::default()
                     });
                 }
             };

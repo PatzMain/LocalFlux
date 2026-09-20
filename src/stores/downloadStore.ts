@@ -48,6 +48,7 @@ interface DownloadStore {
   init: () => Promise<void>;
   fetchJobs: () => Promise<void>;
   startDownload: (request: DownloadRequest) => Promise<DownloadJob>;
+  enqueueBatch: (requests: DownloadRequest[]) => Promise<void>;
   retryDownload: (jobId: string) => Promise<DownloadJob>;
   cancelDownload: (jobId: string) => Promise<void>;
   clearHistory: (jobId?: string) => Promise<void>;
@@ -227,6 +228,18 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     });
 
     return fullJob;
+  },
+
+  enqueueBatch: async (requests: DownloadRequest[]) => {
+    for (const req of requests) {
+      try {
+        await get().startDownload(req);
+        // Throttle slightly between requests to allow smooth queue ingestion
+        await new Promise((r) => setTimeout(r, 120));
+      } catch (err) {
+        console.error("[downloadStore] Failed to enqueue batch job:", err);
+      }
+    }
   },
 
   retryDownload: async (jobId: string) => {

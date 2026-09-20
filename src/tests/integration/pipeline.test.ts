@@ -15,14 +15,18 @@ describe("End-to-End Media Pipeline Integration", () => {
     expect(provider).toBeDefined();
     expect(provider?.id).toBe("spotify");
 
-    await expect(
-      provider?.download({
-        url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
-        provider: "spotify",
-        format: "mp3",
-        quality: "best",
-      })
-    ).rejects.toThrow(/DRM/i);
+    const result = await provider?.download({
+      url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      provider: "spotify",
+      title: "Never Gonna Give You Up",
+      author: "Rick Astley",
+      format: "mp3",
+      quality: "best",
+    });
+
+    expect(result?.job).toBeDefined();
+    expect(result?.job.provider).toBe("spotify");
+    expect(result?.job.requested_format).toBe("mp3");
   });
 
   it("ensures sanitized file output names avoid dangerous path traversals", () => {

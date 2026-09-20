@@ -111,6 +111,7 @@ pub fn parse_youtube_json(json_str: &str, original_url: &str) -> Result<MediaInf
         duration,
         formats,
         description,
+        ..Default::default()
     })
 }
 

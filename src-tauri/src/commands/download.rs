@@ -3,7 +3,9 @@ use crate::media::binaries::BinaryPaths;
 use crate::media::formats::{DownloadJob, DownloadRequest, JobStatus, RequestedFormat};
 use crate::process::cancellation::CancellationRegistry;
 use crate::process::runner::run_supervised_process;
-use crate::providers::spotify::verify_spotify_download_allowed;
+use crate::providers::spotify::{
+    build_spotify_download_args, build_spotify_search_query, verify_spotify_download_allowed,
+};
 use crate::providers::youtube::{build_ytdlp_download_args, map_ytdlp_error, normalize_youtube_url};
 use crate::storage::atomic::{atomic_move_or_copy, cleanup_incomplete_files};
 use crate::storage::paths::{resolve_unique_path, sanitize_filename};
@@ -73,11 +75,29 @@ pub async fn start_download(
     let job_id = uuid::Uuid::new_v4().to_string();
     let now_str = Utc::now().to_rfc3339();
 
+    let initial_title = if let Some(ref t) = request.title {
+        if !t.trim().is_empty() {
+            if let Some(ref a) = request.author {
+                if !a.trim().is_empty() {
+                    format!("{} - {}", a.trim(), t.trim())
+                } else {
+                    t.trim().to_string()
+                }
+            } else {
+                t.trim().to_string()
+            }
+        } else {
+            format!("Media_{}", &job_id[..8])
+        }
+    } else {
+        format!("Media_{}", &job_id[..8])
+    };
+
     let job = DownloadJob {
         id: job_id.clone(),
         source_url: normalized_url.clone(),
         provider: request.provider.clone(),
-        title: format!("Media_{}", &job_id[..8]),
+        title: initial_title,
         requested_format: request.format,
         quality: request.quality,
         status: JobStatus::Queued,
@@ -188,16 +208,49 @@ async fn execute_download_pipeline(
         let _ = app.emit("download-update", &job);
     }
 
-    let out_template = scratch_dir.join("%(title)s.%(ext)s");
+    let is_spotify = request.provider == "spotify";
+    let target_query = if is_spotify {
+        build_spotify_search_query(request.author.as_deref(), request.title.as_deref(), url)
+    } else {
+        url.to_string()
+    };
+
+    let out_template = if is_spotify {
+        let prefix = if let (Some(ref a), Some(ref t)) = (&request.author, &request.title) {
+            sanitize_filename(&format!("{} - {}", a.trim(), t.trim()))
+        } else if let Some(ref t) = request.title {
+            sanitize_filename(t.trim())
+        } else {
+            format!("media_{}", job_id)
+        };
+        scratch_dir.join(format!("{}.%(ext)s", prefix))
+    } else {
+        scratch_dir.join("%(title)s.%(ext)s")
+    };
     let out_template_str = out_template.to_string_lossy();
 
-    let args = build_ytdlp_download_args(
-        url,
-        &out_template_str,
-        request.format,
-        request.quality,
-        &bins.ffmpeg,
-    );
+    let args: Vec<String> = if is_spotify {
+        build_spotify_download_args(
+            &target_query,
+            &out_template_str,
+            request.quality,
+            &bins.ffmpeg,
+            request.author.as_deref(),
+            request.title.as_deref(),
+            request.album.as_deref(),
+        )
+    } else {
+        build_ytdlp_download_args(
+            url,
+            &out_template_str,
+            request.format,
+            request.quality,
+            &bins.ffmpeg,
+        )
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect()
+    };
 
     let progress_regex = Regex::new(
         r"\[download\]\s+([0-9.]+)%\s+of\s+~?([0-9.]+[A-Za-z]+)\s+at\s+([0-9.]+[A-Za-z]+/s)\s+ETA\s+([0-9:]+)",
@@ -233,9 +286,11 @@ async fn execute_download_pipeline(
         }
     };
 
+    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+
     let result = run_supervised_process(
         &bins.ytdlp,
-        &args,
+        &arg_refs,
         Some(scratch_dir),
         Some(token),
         Some(progress_callback),
@@ -293,10 +348,12 @@ async fn execute_download_pipeline(
         ));
     }
 
-    // Update title in job if available from file stem
+    // Update title in job if available from file stem (non-spotify)
     if let Some(mut job) = store.get_job(job_id) {
-        if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {
-            job.title = stem.to_string();
+        if !is_spotify {
+            if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {
+                job.title = stem.to_string();
+            }
         }
         let _ = store.add_or_update(job);
     }

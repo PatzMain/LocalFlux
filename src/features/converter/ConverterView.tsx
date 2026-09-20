@@ -9,7 +9,6 @@ import {
   FileVideo,
   Folder,
   FolderOpen,
-  Info,
   Loader2,
   Sparkles,
   X,
@@ -19,9 +18,10 @@ import { Badge } from "../../components/ui/Badge";
 import { YouTubeIcon, SpotifyIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
-import { MediaFormatType, MediaInfo, MediaQuality } from "../../types";
+import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } from "../../types";
 import { useDownloadStore } from "../../stores/downloadStore";
 import { useSettingsStore, formatStoragePathForDisplay } from "../../stores/settingsStore";
+import { SpotifyTracklist } from "./SpotifyTracklist";
 
 export interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -30,7 +30,7 @@ export interface ConverterViewProps {
 export const ConverterView: React.FC<ConverterViewProps> = ({
   onDownloadStarted,
 }) => {
-  const { startDownload } = useDownloadStore();
+  const { startDownload, enqueueBatch } = useDownloadStore();
   const {
     settings,
     presets,
@@ -74,6 +74,9 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     const provider = registry.findProviderForUrl(trimmed);
     if (provider) {
       setDetectedProvider(provider.name);
+      if (provider.id === "spotify") {
+        setFormat("mp3");
+      }
       setError(null);
     } else {
       setDetectedProvider(null);
@@ -118,9 +121,6 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
       if (!provider) {
         throw new Error("No provider available for this URL");
       }
-      if (provider.id === "spotify") {
-        throw new Error("Spotify catalog audio is DRM-protected and cannot be downloaded.");
-      }
 
       await startDownload({
         url: url.trim(),
@@ -128,7 +128,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
         title: mediaInfo?.title,
         author: mediaInfo?.author,
         thumbnail: mediaInfo?.thumbnail,
-        format,
+        format: provider.id === "spotify" ? "mp3" : format,
         quality,
         output_dir: settings.download_directory || undefined,
       });
@@ -146,6 +146,64 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
       );
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handleEnqueueSpotify = async (selectedTracks: TrackItem[]) => {
+    if (selectedTracks.length === 0) return;
+    setDownloading(true);
+    setError(null);
+
+    try {
+      const requests: DownloadRequest[] = selectedTracks.map((track) => ({
+        url: `https://open.spotify.com/track/${track.id}`,
+        provider: "spotify",
+        title: track.title,
+        author: track.artist,
+        album: track.album,
+        thumbnail: track.thumbnail,
+        format: "mp3",
+        quality,
+        output_dir: settings.download_directory || undefined,
+      }));
+
+      await enqueueBatch(requests);
+      setUrl("");
+      setMediaInfo(null);
+      onDownloadStarted();
+    } catch (e: any) {
+      console.error(e);
+      setError(
+        typeof e === "string"
+          ? e
+          : e?.message || "Failed to enqueue Spotify tracks"
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleDownloadSingleSpotify = async (track: TrackItem) => {
+    try {
+      await startDownload({
+        url: `https://open.spotify.com/track/${track.id}`,
+        provider: "spotify",
+        title: track.title,
+        author: track.artist,
+        album: track.album,
+        thumbnail: track.thumbnail,
+        format: "mp3",
+        quality,
+        output_dir: settings.download_directory || undefined,
+      });
+      onDownloadStarted();
+    } catch (e: any) {
+      console.error(e);
+      setError(
+        typeof e === "string"
+          ? e
+          : e?.message || "Failed to start track download"
+      );
     }
   };
 
@@ -252,84 +310,107 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
         )}
       </div>
 
-      {/* Media Details & Download Configuration Card */}
+      {/* Media Details or Playlist Tracklist */}
       {mediaInfo && (
-        <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-6 animate-fadeIn">
-          {/* Media Header Preview */}
-          <div className="flex gap-4 items-start">
-            {mediaInfo.thumbnail ? (
-              <img
-                src={mediaInfo.thumbnail}
-                alt={mediaInfo.title}
-                className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover bg-slate-950 border border-white/10 shrink-0 shadow-md"
-              />
-            ) : (
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600">
-                <FileVideo className="size-10" />
-              </div>
-            )}
-
-            <div className="flex-1 min-w-0 space-y-1.5">
-              <h3 className="font-bold text-slate-100 text-base sm:text-lg line-clamp-2 leading-snug">
-                {mediaInfo.title}
-              </h3>
-              {mediaInfo.author && (
-                <p className="text-xs text-slate-400 truncate flex items-center gap-1">
-                  <span>{mediaInfo.author}</span>
-                </p>
+        mediaInfo.is_collection && mediaInfo.tracks && mediaInfo.tracks.length > 0 ? (
+          <SpotifyTracklist
+            mediaInfo={mediaInfo}
+            onEnqueueSelected={handleEnqueueSpotify}
+            onDownloadSingle={handleDownloadSingleSpotify}
+            isEnqueuing={downloading}
+          />
+        ) : (
+          <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-6 animate-fadeIn">
+            {/* Media Header Preview */}
+            <div className="flex gap-4 items-start">
+              {mediaInfo.thumbnail ? (
+                <img
+                  src={mediaInfo.thumbnail}
+                  alt={mediaInfo.title}
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover bg-slate-950 border border-white/10 shrink-0 shadow-md"
+                />
+              ) : (
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600">
+                  <FileVideo className="size-10" />
+                </div>
               )}
-              {mediaInfo.duration !== undefined && mediaInfo.duration > 0 && (
-                <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500">
-                  <Clock className="size-3" />
-                  <span>{formatDuration(mediaInfo.duration)}</span>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  {detectedProvider === "Spotify" && (
+                    <Badge variant="cyan" className="font-mono text-[10px] tracking-wider uppercase">
+                      Spotify Track
+                    </Badge>
+                  )}
+                </div>
+                <h3 className="font-bold text-slate-100 text-base sm:text-lg line-clamp-2 leading-snug">
+                  {mediaInfo.title}
+                </h3>
+                {mediaInfo.author && (
+                  <p className="text-xs text-slate-400 truncate flex items-center gap-1">
+                    <span>{mediaInfo.author}</span>
+                  </p>
+                )}
+                {mediaInfo.duration !== undefined && mediaInfo.duration > 0 && (
+                  <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                    <Clock className="size-3" />
+                    <span>{formatDuration(mediaInfo.duration)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Format Selector Pills */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Format
+                </label>
+                {detectedProvider === "Spotify" && (
+                  <Badge variant="cyan" className="font-mono text-[10px]">
+                    MP3 Audio Only
+                  </Badge>
+                )}
+              </div>
+
+              {detectedProvider === "Spotify" ? (
+                <div className="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-3.5 flex items-center gap-3">
+                  <FileAudio className="size-5 text-sky-400" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-slate-200">MP3 Audio</p>
+                    <p className="text-xs text-slate-400 truncate">Audio matched and encoded up to 320kbps with clean ID3 tags</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormat("mp3")}
+                    className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
+                      format === "mp3"
+                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
+                        : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <FileAudio className="size-4" />
+                    <span>MP3 Audio</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFormat("mp4")}
+                    className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
+                      format === "mp4"
+                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
+                        : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <FileVideo className="size-4" />
+                    <span>MP4 Video</span>
+                  </button>
                 </div>
               )}
             </div>
-          </div>
-
-          {/* Spotify Notice */}
-          {detectedProvider === "Spotify" && (
-            <div className="flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 text-amber-300 text-xs">
-              <Info className="size-4 shrink-0 mt-0.5 text-amber-400" />
-              <p className="leading-relaxed">
-                Spotify catalog audio is DRM-protected. LocalFlux respects copyright and does not rip protected streams. You can download audio from YouTube, podcasts, or direct media sources.
-              </p>
-            </div>
-          )}
-
-          {/* Format Selector Pills */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Format
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setFormat("mp3")}
-                className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
-                  format === "mp3"
-                    ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
-                    : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
-                }`}
-              >
-                <FileAudio className="size-4" />
-                <span>MP3 Audio</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFormat("mp4")}
-                className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
-                  format === "mp4"
-                    ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
-                    : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
-                }`}
-              >
-                <FileVideo className="size-4" />
-                <span>MP4 Video</span>
-              </button>
-            </div>
-          </div>
 
           {/* Quality Selector */}
           <div className="space-y-2">
@@ -441,7 +522,6 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
           <Button
             variant="primary"
             size="lg"
-            disabled={detectedProvider === "Spotify"}
             loading={downloading}
             onClick={handleDownload}
             className="w-full gap-2.5 text-sm font-bold tracking-wide shadow-sky-500/25 min-h-[48px]"
@@ -450,6 +530,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
             <span>START CONVERSION &amp; DOWNLOAD</span>
           </Button>
         </div>
+        )
       )}
     </div>
   );

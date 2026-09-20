@@ -191,19 +191,38 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
       const req = args?.request as DownloadRequest;
       const jobId = "job-" + Math.random().toString(36).substring(2, 9);
       try {
-        const resStr = bridge.startDownload(
-          req.url,
-          req.format,
-          req.quality,
-          req.output_dir || "",
-          jobId
-        );
+        const meta = JSON.stringify({
+          provider: req.provider,
+          title: req.title,
+          author: req.author,
+          album: req.album,
+        });
+        const resStr = bridge.startDownloadWithMeta
+          ? bridge.startDownloadWithMeta(
+              req.url,
+              req.format,
+              req.quality,
+              req.output_dir || "",
+              jobId,
+              meta
+            )
+          : bridge.startDownload(
+              req.url,
+              req.format,
+              req.quality,
+              req.output_dir || "",
+              jobId
+            );
         const parsed = JSON.parse(resStr);
+        const displayTitle = (req.author && req.title)
+          ? `${req.author} - ${req.title}`
+          : (req.title || "LocalFlux Media");
+
         return {
           id: jobId,
           source_url: req.url,
           provider: req.provider,
-          title: req.title || "LocalFlux Media",
+          title: displayTitle,
           author: req.author,
           thumbnail: req.thumbnail,
           requested_format: req.format,
