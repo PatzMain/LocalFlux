@@ -4,6 +4,14 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-09-20
+
+### Added
+- **Client-Side YouTube Metadata Resolution**: Extracted YouTube video IDs across standard, short, mobile, and music URLs directly in the frontend, fetching real video titles and artist/channel names via YouTube's official oEmbed API with deterministic HQ thumbnail (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`) fallback.
+- **Persistent Queue & History Synchronization**: Implemented local storage persistence in `downloadStore` with deep merging of partial progress events, preserving real titles, artist names, thumbnails, format, and dates across background updates and app restarts.
+- **Rich Media Cards**: Rendered real thumbnails, titles, and artist/channel names across Converter preview, Active Downloads Queue, and Download History cards with clean responsive fallbacks.
+- **Updated App Icon Assets**: Integrated official branding app icons and SVG favicon across Android mipmap directories and web index.
+
 ## [0.1.5] - 2026-09-20
 
 ### Added

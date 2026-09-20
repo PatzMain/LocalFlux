@@ -69,3 +69,12 @@
   - [x] 8.4 Update downloadStore, settingsStore, SettingsView, and updateService to use `safeInvoke` and `safeListen` <!-- id: 8.4 -->
   - [x] 8.5 Verify typecheck (0 errors), test suite (94 passing), and APK build (<45s) <!-- id: 8.5 -->
 
+- [x] 9. Transparent App Icon Background <!-- id: 9 -->
+  - [x] 9.1 Make `app-icon.svg` background transparent while keeping white logo as is <!-- id: 9.1 -->
+  - [x] 9.2 Add `public/app-icon.svg` and link in `index.html` <!-- id: 9.2 -->
+  - [x] 9.3 Regenerate desktop and platform icons via Tauri icon generator <!-- id: 9.3 -->
+  - [x] 9.4 Set Android adaptive icon background to transparent `#00000000` in both `src-tauri/icons` and `src-tauri/gen/android` <!-- id: 9.4 -->
+  - [x] 9.5 Synchronize transparent `mipmap-*` icons into Android resources <!-- id: 9.5 -->
+  - [x] 9.6 Verify build integrity and Vitest test suite (118 passing) <!-- id: 9.6 -->
+
+

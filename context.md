@@ -43,6 +43,7 @@ src/
 src-tauri/
   tauri.conf.json       # Base Tauri desktop/dev configuration (devUrl: http://localhost:1420)
   tauri.android.conf.json # Android platform override (devUrl: null, frontendDist: ../dist)
+  icons/                # Platform icons (transparent background, white glyph: desktop PNGs, ICO, ICNS, iOS, and Android mipmaps)
   src/
     commands/           # Tauri commands: download (per-job output_dir), media, storage (presets), system, updater
     providers/          # YouTube, Spotify, and Direct providers in Rust
