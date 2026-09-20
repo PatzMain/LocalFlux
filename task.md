@@ -106,4 +106,11 @@
   - [x] 12.9 Verify build, typecheck, unit test suite (121 passing), and visual responsiveness <!-- id: 12.9 -->
   - [x] 12.10 Update `context.md` and commit changes in worktree <!-- id: 12.10 -->
 
+- [/] 13. Release v0.1.9 (Frontend Redesign Deployment) <!-- id: 13 -->
+  - [x] 13.1 Merge `feat/frontend-redesign` into `main` <!-- id: 13.1 -->
+  - [x] 13.2 Bump version to `v0.1.9` across project configs & `CHANGELOG.md` <!-- id: 13.2 -->
+  - [x] 13.3 Build & verify signed release APK (`dist-apk/LocalFlux-v0.1.9.apk`) <!-- id: 13.3 -->
+  - [ ] 13.4 Push commits to GitHub (`git push origin main`) <!-- id: 13.4 -->
+  - [ ] 13.5 Publish release via `npm run release` <!-- id: 13.5 -->
+
 
