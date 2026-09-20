@@ -5,6 +5,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import type { Plugin, ViteDevServer } from 'vite';
 import type { AppSettings, DirectoryPreset, DownloadJob, DownloadRequest, MediaInfo, SystemInfo } from '../src/types';
+import { parseSpotifyUrl, parseSpotifyEmbedHtml, entityToMediaInfo } from '../src/providers/spotify/parser';
 
 interface SseClient {
   id: number;
@@ -169,16 +170,38 @@ class DevBackendService {
   async resolveMedia(url: string): Promise<MediaInfo> {
     const trimmed = url.trim();
 
-    // Spotify compliance notice
+    // Spotify resolution
     if (trimmed.includes('spotify.com')) {
+      const parsed = parseSpotifyUrl(trimmed);
+      if (parsed) {
+        try {
+          const embedUrl = `https://open.spotify.com/embed/${parsed.type}/${parsed.id}`;
+          const res = await fetch(embedUrl, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            },
+          });
+          if (res.ok) {
+            const html = await res.text();
+            const entity = parseSpotifyEmbedHtml(html);
+            if (entity) {
+              return entityToMediaInfo(entity, trimmed, parsed);
+            }
+          }
+        } catch (err) {
+          console.warn('[Dev Backend] Spotify embed scraping failed:', err);
+        }
+      }
+
+      // Fallback if scraping fails
       return {
         url: trimmed,
-        title: 'Spotify Track - Legal Compliance Notice',
+        title: 'Spotify Media',
         thumbnail: 'https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80',
         duration: 180,
         provider: 'spotify',
-        formats: [],
-        description: 'Spotify DRM Protected - Cannot rip catalog audio',
+        formats: [{ format_id: 'best-mp3', ext: 'mp3' }],
+        description: 'Spotify Audio (Dev Resolution)',
       };
     }
 
@@ -265,9 +288,11 @@ class DevBackendService {
       fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    const cleanTitle = (request.url.split('/').pop() || 'localflux-download')
-      .split('?')[0]
-      .replace(/[^a-zA-Z0-9._-]/g, '_');
+    const isSpotify = request.provider === 'spotify' || request.url.includes('spotify.com');
+    const displayTitle = (request.author && request.title)
+      ? `${request.author} - ${request.title}`
+      : (request.title || 'LocalFlux Media');
+    const cleanTitle = displayTitle.replace(/[^a-zA-Z0-9._ -]/g, '_');
     const finalFileName = `${cleanTitle}-${jobId.substring(4)}.${request.format}`;
     const outputPath = path.join(targetDir, finalFileName);
 
@@ -275,7 +300,9 @@ class DevBackendService {
       id: jobId,
       source_url: request.url,
       provider: request.provider,
-      title: `LocalFlux - ${cleanTitle}`,
+      title: displayTitle,
+      author: request.author,
+      thumbnail: request.thumbnail,
       requested_format: request.format,
       quality: request.quality,
       status: 'queued',
@@ -316,11 +343,17 @@ class DevBackendService {
       if (isDirect) {
         await this.streamDirectDownload(job, request.url, outputPath, controller.signal);
       } else {
-        // For YouTube or complex URLs in dev mode:
+        const isSpotify = request.provider === 'spotify' || request.url.includes('spotify.com');
+        const targetQuery = isSpotify
+          ? (request.author && request.title
+              ? `ytsearch1:${request.author} - ${request.title} Official Audio`
+              : (request.title ? `ytsearch1:${request.title} Official Audio` : `ytsearch1:${request.url}`))
+          : request.url;
+
         // Try yt-dlp if installed on host, otherwise generate local simulation artifact
         const hasYtdlp = await this.checkBinaryAvailable('yt-dlp');
         if (hasYtdlp) {
-          await this.executeYtdlpDownload(job, request.url, outputPath);
+          await this.executeYtdlpDownload(job, targetQuery, outputPath, request);
         } else {
           await this.simulateDownloadFile(job, outputPath, controller.signal);
         }
@@ -392,7 +425,7 @@ class DevBackendService {
     }
   }
 
-  private async executeYtdlpDownload(job: DownloadJob, url: string, outputPath: string): Promise<void> {
+  private async executeYtdlpDownload(job: DownloadJob, url: string, outputPath: string, request?: DownloadRequest): Promise<void> {
     const ytdlpBin = (await this.resolveBinaryExecutable('yt-dlp')) || 'yt-dlp';
     const ffmpegBin = await this.resolveBinaryExecutable('ffmpeg');
 
@@ -406,7 +439,16 @@ class DevBackendService {
       }
 
       if (job.requested_format === 'mp3') {
-        args.push('-x', '--audio-format', 'mp3');
+        args.push('-x', '--audio-format', 'mp3', '--add-metadata', '--embed-thumbnail');
+        if (request?.title) {
+          args.push('--postprocessor-args', `ffmpeg:-metadata title="${request.title.replace(/"/g, '\\"')}"`);
+        }
+        if (request?.author) {
+          args.push('--postprocessor-args', `ffmpeg:-metadata artist="${request.author.replace(/"/g, '\\"')}"`);
+        }
+        if (request?.album) {
+          args.push('--postprocessor-args', `ffmpeg:-metadata album="${request.album.replace(/"/g, '\\"')}"`);
+        }
       } else {
         if (ffmpegBin) {
           args.push('--merge-output-format', 'mp4');

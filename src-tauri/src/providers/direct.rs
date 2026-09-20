@@ -42,5 +42,6 @@ pub fn resolve_direct_metadata(url: &str) -> Result<MediaInfo, AppError> {
             filesize: None,
         }],
         description: Some("Direct user-authorized media link".to_string()),
+        ..Default::default()
     })
 }

@@ -1,4 +1,3 @@
-use localflux_lib::errors::AppErrorCode;
 use localflux_lib::media::formats::{RequestedFormat, RequestedQuality};
 use localflux_lib::providers::spotify::{parse_spotify_url, verify_spotify_download_allowed, SpotifyType};
 use localflux_lib::providers::youtube::{
@@ -25,15 +24,33 @@ fn test_youtube_url_normalization() {
 }
 
 #[test]
-fn test_spotify_drm_compliance() {
+fn test_spotify_support() {
     let track_url = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
     let (kind, id) = parse_spotify_url(track_url).expect("Should parse Spotify track");
     assert_eq!(kind, SpotifyType::Track);
     assert_eq!(id, "4cOdK2wGLETKBW3PvgPWqT");
 
-    let err = verify_spotify_download_allowed().expect_err("Spotify download must strictly fail");
-    assert_eq!(err.code, AppErrorCode::UnsupportedProvider);
-    assert!(err.message.contains("DRM protected"));
+    assert!(verify_spotify_download_allowed().is_ok());
+
+    let query = localflux_lib::providers::spotify::build_spotify_search_query(
+        Some("Cyndi Lauper"),
+        Some("Girls Just Want to Have Fun"),
+        track_url,
+    );
+    assert_eq!(query, "ytsearch1:Cyndi Lauper - Girls Just Want to Have Fun Official Audio");
+
+    let args = localflux_lib::providers::spotify::build_spotify_download_args(
+        &query,
+        "/tmp/output.%(ext)s",
+        RequestedQuality::Best,
+        "ffmpeg",
+        Some("Cyndi Lauper"),
+        Some("Girls Just Want to Have Fun"),
+        Some("She's So Unusual"),
+    );
+    assert!(args.contains(&"--audio-format".to_string()));
+    assert!(args.contains(&"mp3".to_string()));
+    assert!(args.contains(&"--embed-thumbnail".to_string()));
 }
 
 #[test]

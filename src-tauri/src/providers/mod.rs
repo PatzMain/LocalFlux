@@ -31,6 +31,7 @@ pub fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError> {
                 duration: None,
                 formats: Vec::new(),
                 description: None,
+                ..Default::default()
             })
         }
         "spotify" => spotify::resolve_spotify_metadata(url),
