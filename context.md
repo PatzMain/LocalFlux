@@ -41,6 +41,8 @@ src/
     validation.ts       # URL validation & provider detection
 
 src-tauri/
+  tauri.conf.json       # Base Tauri desktop/dev configuration (devUrl: http://localhost:1420)
+  tauri.android.conf.json # Android platform override (devUrl: null, frontendDist: ../dist)
   src/
     commands/           # Tauri commands: download (per-job output_dir), media, storage (presets), system, updater
     providers/          # YouTube, Spotify, and Direct providers in Rust
@@ -78,7 +80,7 @@ build-apk.ps1           # Fast local build script (<60s) with smart SHA-256 inpu
 - `npm run test`: Executes Vitest suite + Rust Cargo test suite.
 - `npm run test:unit`: Executes TypeScript unit tests.
 - `npm run test:integration`: Executes TypeScript integration pipeline tests.
-- `npm run test:android`: Compiles `aarch64-linux-android` debug APK (`app-arm64-debug.apk`).
-- `npm run android:build`: Compiles `aarch64-linux-android` release APK (`app-arm64-release-unsigned.apk`).
+- `npm run test:android`: Compiles and packages standalone test/debug APK via `build-apk.ps1 -SkipSign`.
+- `npm run android:build`: Compiles and packages standalone release APK via `build-apk.ps1`.
 - `npm run typecheck`: Validates TypeScript typing (`tsc --noEmit`).
 - `npm run lint`: Validates code style and unused symbols.

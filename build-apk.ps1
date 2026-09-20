@@ -155,8 +155,12 @@ $cargoTomlFile = Join-Path $SrcTauriDir "Cargo.toml"
 $cargoLockFile = Join-Path $SrcTauriDir "Cargo.lock"
 
 $hashFiles = @()
+$tauriConfFile = Join-Path $SrcTauriDir "tauri.conf.json"
+$tauriAndroidConfFile = Join-Path $SrcTauriDir "tauri.android.conf.json"
 if (Test-Path $cargoTomlFile) { $hashFiles += (Get-Item $cargoTomlFile) }
 if (Test-Path $cargoLockFile) { $hashFiles += (Get-Item $cargoLockFile) }
+if (Test-Path $tauriConfFile) { $hashFiles += (Get-Item $tauriConfFile) }
+if (Test-Path $tauriAndroidConfFile) { $hashFiles += (Get-Item $tauriAndroidConfFile) }
 $hashFiles += $allRustFiles
 if (Test-Path $DistDir) {
     $hashFiles += (Get-ChildItem -Path $DistDir -Recurse -File | Sort-Object FullName)
@@ -210,11 +214,15 @@ if ($shouldRebuildRust) {
     Write-Host "  -> Compiling Rust library for aarch64-linux-android with custom-protocol..." -ForegroundColor Cyan
     Push-Location $SrcTauriDir
     try {
+        $env:TAURI_ENV_TARGET_TRIPLE = "aarch64-linux-android"
+        $env:TAURI_CONFIG = '{"build":{"devUrl":null,"frontendDist":"../dist"}}'
         & cargo build --target aarch64-linux-android --release --features custom-protocol
         if ($LASTEXITCODE -ne 0) {
             Write-Error "cargo build failed with exit code $LASTEXITCODE"
         }
     } finally {
+        Remove-Item env:TAURI_ENV_TARGET_TRIPLE -ErrorAction SilentlyContinue
+        Remove-Item env:TAURI_CONFIG -ErrorAction SilentlyContinue
         Pop-Location
     }
 

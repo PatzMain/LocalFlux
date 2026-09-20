@@ -12,11 +12,11 @@
     "release": "node ./scripts/publish-release.mjs",
     "setup:binaries": "node ./scripts/setup-binaries.mjs",
     "version:bump": "node ./scripts/bump-version.mjs",
-    "android:build": "npm run build && cd src-tauri/gen/android && gradlew.bat assembleArm64Release",
+    "android:build": "powershell -ExecutionPolicy Bypass -File ./build-apk.ps1",
     "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
     "test:unit": "vitest run",
     "test:integration": "vitest run --dir src/tests/integration",
-    "test:android": "npm run build && cd src-tauri/gen/android && gradlew.bat assembleArm64Debug",
+    "test:android": "powershell -ExecutionPolicy Bypass -File ./build-apk.ps1 -SkipSign",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"
   },
