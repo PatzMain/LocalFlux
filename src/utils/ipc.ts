@@ -159,7 +159,9 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           id: jobId,
           source_url: req.url,
           provider: req.provider,
-          title: "LocalFlux Media",
+          title: req.title || "LocalFlux Media",
+          author: req.author,
+          thumbnail: req.thumbnail,
           requested_format: req.format,
           quality: req.quality,
           status: parsed.status || "queued",
@@ -259,16 +261,16 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       }
 
       // YouTube or generic media mock
-      const videoId = url.includes("v=")
-        ? url.split("v=")[1].slice(0, 11)
-        : url.split("/").pop() || "demo-video";
+      const isYt = url.includes("youtu");
+      const vMatch = url.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || url.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/) || url.match(/shorts\/([a-zA-Z0-9_-]{11})/);
+      const videoId = vMatch ? vMatch[1] : (url.includes("v=") ? url.split("v=")[1].slice(0, 11) : url.split("/").pop() || "demo-video");
 
       const mediaInfo: MediaInfo = {
         url,
-        title: `LocalFlux Demo Media (${videoId})`,
-        thumbnail: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=480&q=80",
+        title: isYt ? `YouTube Media (${videoId})` : `LocalFlux Demo Media (${videoId})`,
+        thumbnail: isYt ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=480&q=80",
         duration: 215,
-        provider: url.includes("youtu") ? "youtube" : "direct",
+        provider: isYt ? "youtube" : "direct",
         formats: [
           {
             format_id: "best-mp4",
@@ -309,7 +311,9 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         id: jobId,
         source_url: req.url,
         provider: req.provider,
-        title: `LocalFlux Download (${req.format.toUpperCase()})`,
+        title: req.title || `LocalFlux Download (${req.format.toUpperCase()})`,
+        author: req.author,
+        thumbnail: req.thumbnail,
         requested_format: req.format,
         quality: req.quality,
         status: "queued",

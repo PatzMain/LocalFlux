@@ -23,6 +23,7 @@ export interface MediaInfo {
   url: string;
   provider: string;
   title: string;
+  author?: string;
   thumbnail?: string;
   duration?: number;
   formats: MediaFormat[];
@@ -32,6 +33,9 @@ export interface MediaInfo {
 export interface DownloadRequest {
   url: string;
   provider: string;
+  title?: string;
+  author?: string;
+  thumbnail?: string;
   format: MediaFormatType;
   quality: MediaQuality;
   output_dir?: string;
@@ -42,6 +46,8 @@ export interface DownloadJob {
   source_url: string;
   provider: string;
   title: string;
+  author?: string;
+  thumbnail?: string;
   requested_format: MediaFormatType;
   quality: MediaQuality;
   status: JobStatus;

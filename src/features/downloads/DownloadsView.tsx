@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -14,7 +14,11 @@ import { useDownloadStore } from "../../stores/downloadStore";
 import { formatBytes } from "../../utils/formatters";
 
 export const DownloadsView: React.FC = () => {
-  const { activeJobs, cancelDownload } = useDownloadStore();
+  const { activeJobs, cancelDownload, fetchJobs } = useDownloadStore();
+
+  useEffect(() => {
+    fetchJobs();
+  }, [fetchJobs]);
 
   const getStatusLabel = (status: string) => {
     switch (status) {
@@ -60,23 +64,40 @@ export const DownloadsView: React.FC = () => {
               key={job.id}
               className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-md relative overflow-hidden"
             >
-              {/* Header: Title & Format Badge */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {job.requested_format === "mp3" ? (
-                    <FileAudio className="w-4 h-4 text-blue-400 flex-shrink-0" />
+              {/* Header: Thumbnail, Title, Author & Format Badge */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {job.thumbnail ? (
+                    <img
+                      src={job.thumbnail}
+                      alt={job.title}
+                      className="w-12 h-12 object-cover rounded-xl border border-slate-800 flex-shrink-0 bg-slate-950"
+                    />
                   ) : (
-                    <FileVideo className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+                    <div className="w-12 h-12 rounded-xl bg-slate-800/80 border border-slate-700/50 flex items-center justify-center flex-shrink-0">
+                      {job.requested_format === "mp3" ? (
+                        <FileAudio className="w-6 h-6 text-blue-400" />
+                      ) : (
+                        <FileVideo className="w-6 h-6 text-cyan-400" />
+                      )}
+                    </div>
                   )}
-                  <h3 className="text-sm font-bold text-white truncate">
-                    {job.title}
-                  </h3>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="text-sm font-bold text-white truncate" title={job.title}>
+                      {job.title}
+                    </h3>
+                    {job.author && (
+                      <p className="text-xs text-blue-300/80 font-medium truncate">
+                        {job.author}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <Badge
                   variant={
                     job.status === "converting" ? "warning" : "primary"
                   }
-                  className="capitalize flex-shrink-0"
+                  className="capitalize flex-shrink-0 text-[10px]"
                 >
                   {job.status}
                 </Badge>

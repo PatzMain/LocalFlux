@@ -2,6 +2,43 @@ import { create } from "zustand";
 import { safeInvoke, safeListen } from "../utils/ipc";
 import { DownloadJob, DownloadRequest } from "../types";
 
+const STORAGE_KEY = "localflux_download_store";
+
+interface StoredJobs {
+  activeJobs: DownloadJob[];
+  history: DownloadJob[];
+}
+
+function loadStoredJobs(): StoredJobs {
+  if (typeof window === "undefined") {
+    return { activeJobs: [], history: [] };
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { activeJobs: [], history: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      activeJobs: Array.isArray(parsed.activeJobs) ? parsed.activeJobs : [],
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+    };
+  } catch (e) {
+    console.warn("[downloadStore] Failed to load stored jobs from localStorage:", e);
+    return { activeJobs: [], history: [] };
+  }
+}
+
+function persistJobs(activeJobs: DownloadJob[], history: DownloadJob[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ activeJobs, history })
+    );
+  } catch (e) {
+    console.warn("[downloadStore] Failed to save jobs to localStorage:", e);
+  }
+}
+
 interface DownloadStore {
   activeJobs: DownloadJob[];
   history: DownloadJob[];
@@ -16,50 +53,67 @@ interface DownloadStore {
   clearHistory: (jobId?: string) => Promise<void>;
 }
 
+const initialData = loadStoredJobs();
+
 export const useDownloadStore = create<DownloadStore>((set, get) => ({
-  activeJobs: [],
-  history: [],
+  activeJobs: initialData.activeJobs,
+  history: initialData.history,
   loading: false,
   error: null,
   initialized: false,
 
   init: async () => {
     if (get().initialized) return;
+
+    // Load any fresh state from storage or backend
     await get().fetchJobs();
 
     try {
-      await safeListen<DownloadJob>("download-update", (event) => {
+      await safeListen<Partial<DownloadJob>>("download-update", (event) => {
         const updated = event.payload;
-        set((state) => {
-          const isActive =
-            updated.status === "queued" ||
-            updated.status === "resolving" ||
-            updated.status === "downloading" ||
-            updated.status === "converting";
+        if (!updated || !updated.id) return;
 
-          // Update active jobs
+        set((state) => {
+          // Deeply merge with existing job state so title, author, thumbnail, format are never wiped
+          const existingJob =
+            state.activeJobs.find((j) => j.id === updated.id) ||
+            state.history.find((j) => j.id === updated.id);
+
+          const mergedJob: DownloadJob = existingJob
+            ? { ...existingJob, ...updated }
+            : (updated as DownloadJob);
+
+          const isActive =
+            mergedJob.status === "queued" ||
+            mergedJob.status === "resolving" ||
+            mergedJob.status === "downloading" ||
+            mergedJob.status === "converting";
+
+          // 1. Update active jobs
           let newActive: DownloadJob[];
           if (isActive) {
-            const idx = state.activeJobs.findIndex((j) => j.id === updated.id);
+            const idx = state.activeJobs.findIndex((j) => j.id === mergedJob.id);
             if (idx >= 0) {
               newActive = [...state.activeJobs];
-              newActive[idx] = updated;
+              newActive[idx] = mergedJob;
             } else {
-              newActive = [updated, ...state.activeJobs];
+              newActive = [mergedJob, ...state.activeJobs];
             }
           } else {
-            newActive = state.activeJobs.filter((j) => j.id !== updated.id);
+            newActive = state.activeJobs.filter((j) => j.id !== mergedJob.id);
           }
 
-          // Update history
-          const histIdx = state.history.findIndex((j) => j.id === updated.id);
+          // 2. Update history
+          const histIdx = state.history.findIndex((j) => j.id === mergedJob.id);
           let newHistory: DownloadJob[];
           if (histIdx >= 0) {
             newHistory = [...state.history];
-            newHistory[histIdx] = updated;
+            newHistory[histIdx] = mergedJob;
           } else {
-            newHistory = [updated, ...state.history];
+            newHistory = [mergedJob, ...state.history];
           }
+
+          persistJobs(newActive, newHistory);
 
           return {
             activeJobs: newActive,
@@ -67,23 +121,41 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
           };
         });
       });
+
       set({ initialized: true });
     } catch (e) {
-      console.warn("Tauri event listener failed (possibly running outside Tauri):", e);
+      console.warn("download-update event listener registration warning:", e);
     }
   },
 
   fetchJobs: async () => {
     set({ loading: true });
     try {
-      const [active, all] = await Promise.all([
+      const [backendActive, backendAll] = await Promise.all([
         safeInvoke<DownloadJob[]>("get_active_jobs").catch(() => []),
         safeInvoke<DownloadJob[]>("get_history").catch(() => []),
       ]);
-      set({
-        activeJobs: active,
-        history: all,
-        loading: false,
+
+      set((state) => {
+        // If backend returned results, merge them with stored jobs
+        const activeMap = new Map<string, DownloadJob>();
+        state.activeJobs.forEach((j) => activeMap.set(j.id, j));
+        backendActive.forEach((j) => activeMap.set(j.id, { ...(activeMap.get(j.id) || {}), ...j }));
+
+        const historyMap = new Map<string, DownloadJob>();
+        state.history.forEach((j) => historyMap.set(j.id, j));
+        backendAll.forEach((j) => historyMap.set(j.id, { ...(historyMap.get(j.id) || {}), ...j }));
+
+        const mergedActive = Array.from(activeMap.values());
+        const mergedHistory = Array.from(historyMap.values());
+
+        persistJobs(mergedActive, mergedHistory);
+
+        return {
+          activeJobs: mergedActive,
+          history: mergedHistory,
+          loading: false,
+        };
       });
     } catch (e) {
       set({
@@ -95,11 +167,26 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
 
   startDownload: async (request: DownloadRequest) => {
     const job = await safeInvoke<DownloadJob>("start_download", { request });
-    set((state) => ({
-      activeJobs: [job, ...state.activeJobs.filter((j) => j.id !== job.id)],
-      history: [job, ...state.history.filter((j) => j.id !== job.id)],
-    }));
-    return job;
+
+    // Ensure title, author, thumbnail from request are guaranteed present
+    const fullJob: DownloadJob = {
+      ...job,
+      title: request.title || job.title || "LocalFlux Media",
+      author: request.author || job.author,
+      thumbnail: request.thumbnail || job.thumbnail,
+    };
+
+    set((state) => {
+      const newActive = [fullJob, ...state.activeJobs.filter((j) => j.id !== fullJob.id)];
+      const newHistory = [fullJob, ...state.history.filter((j) => j.id !== fullJob.id)];
+      persistJobs(newActive, newHistory);
+      return {
+        activeJobs: newActive,
+        history: newHistory,
+      };
+    });
+
+    return fullJob;
   },
 
   retryDownload: async (jobId: string) => {
@@ -112,6 +199,9 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     const request: DownloadRequest = {
       url: job.source_url,
       provider: job.provider,
+      title: job.title,
+      author: job.author,
+      thumbnail: job.thumbnail,
       format: job.requested_format,
       quality: job.quality,
     };
@@ -119,20 +209,57 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   cancelDownload: async (jobId: string) => {
-    await safeInvoke("cancel_download", { jobId });
-    set((state) => ({
-      activeJobs: state.activeJobs.filter((j) => j.id !== jobId),
-      history: state.history.map((j) =>
-        j.id === jobId ? { ...j, status: "cancelled", error: "Cancelled by user" } : j
-      ),
-    }));
+    await safeInvoke("cancel_download", { jobId }).catch(() => {});
+    set((state) => {
+      const target =
+        state.activeJobs.find((j) => j.id === jobId) ||
+        state.history.find((j) => j.id === jobId);
+
+      const updatedJob: DownloadJob = target
+        ? { ...target, status: "cancelled", error: "Cancelled by user" }
+        : {
+            id: jobId,
+            source_url: "",
+            provider: "unknown",
+            title: "Download",
+            requested_format: "mp4",
+            quality: "best",
+            status: "cancelled",
+            progress: 0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            speed: "0 B/s",
+            eta: "--:--",
+            created_at: new Date().toISOString(),
+            error: "Cancelled by user",
+          };
+
+      const newActive = state.activeJobs.filter((j) => j.id !== jobId);
+      const histIdx = state.history.findIndex((j) => j.id === jobId);
+      let newHistory: DownloadJob[];
+      if (histIdx >= 0) {
+        newHistory = [...state.history];
+        newHistory[histIdx] = updatedJob;
+      } else {
+        newHistory = [updatedJob, ...state.history];
+      }
+
+      persistJobs(newActive, newHistory);
+      return {
+        activeJobs: newActive,
+        history: newHistory,
+      };
+    });
   },
 
   clearHistory: async (jobId?: string) => {
-    await safeInvoke("clear_history", { jobId });
-    set((state) => ({
-      history: jobId ? state.history.filter((j) => j.id !== jobId) : [],
-    }));
+    await safeInvoke("clear_history", { jobId }).catch(() => {});
+    set((state) => {
+      const newHistory = jobId ? state.history.filter((j) => j.id !== jobId) : [];
+      persistJobs(state.activeJobs, newHistory);
+      return {
+        history: newHistory,
+      };
+    });
   },
 }));
-

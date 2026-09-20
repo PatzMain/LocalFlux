@@ -25,14 +25,14 @@ src/
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
     registry.ts         # ProviderRegistry (youtube, spotify, direct)
-    youtube/            # YouTube provider adapter
+    youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
     spotify/            # Spotify adapter (metadata notice, DRM protected - no catalog ripping)
     direct/             # Direct audio/video URLs
   components/
     ui/                 # Button, Badge, ProgressBar
     layout/             # Header, Navigation
   stores/
-    downloadStore.ts    # Zustand store with live Tauri event subscriptions
+    downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
     settingsStore.ts    # Settings store with presets, custom path, SAF directory picker
   utils/
     formatters.ts       # Duration, bytes, date formatting

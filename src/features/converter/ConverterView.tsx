@@ -123,6 +123,9 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
       await startDownload({
         url: url.trim(),
         provider: provider.id,
+        title: mediaInfo?.title,
+        author: mediaInfo?.author,
+        thumbnail: mediaInfo?.thumbnail,
         format,
         quality,
         output_dir: selectedDir || settings.download_directory || undefined,
@@ -275,6 +278,11 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug">
                 {mediaInfo.title}
               </h3>
+              {mediaInfo.author && (
+                <p className="text-xs text-blue-300/90 font-medium truncate">
+                  {mediaInfo.author}
+                </p>
+              )}
               <div className="flex items-center gap-2 text-xs text-slate-400">
                 <Badge variant="secondary" className="capitalize">
                   {mediaInfo.provider}
