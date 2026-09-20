@@ -23,6 +23,10 @@ app/build/
 *.keystore
 *.jks
 dist-apk/
+src-tauri/binaries/*.exe
+src-tauri/binaries/*.so
+binaries/*.exe
+binaries/*.so
 
 # Local environment
 .env

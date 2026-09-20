@@ -58,7 +58,8 @@ src-tauri/
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
 
 scripts/
-  dev-backend.ts        # Vite Node.js dev middleware (real media resolution, downloads to OS Downloads, SSE events)
+  dev-backend.ts        # Vite Node.js dev middleware (real media resolution, yt-dlp execution, playable fixtures, SSE events)
+  setup-binaries.mjs    # Automated local downloader/locator for yt-dlp.exe and ffmpeg.exe into src-tauri/binaries
   bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
   publish-release.mjs   # Parallel GitHub release publisher with git credential fill, checksums table, and telemetry
 
@@ -66,6 +67,7 @@ build-apk.ps1           # Fast local build script (<60s) with smart SHA-256 inpu
 
 ## Available Commands & Verification
 - `npm run dev`: Starts local Vite development server with Node dev backend for real browser testing.
+- `npm run setup:binaries`: Locates or downloads standalone `yt-dlp.exe` and `ffmpeg.exe` into `src-tauri/binaries/`.
 - `npm run build`: Compiles TypeScript and packages production Vite assets.
 - `npm run build:apk`: Builds, optimizes, zip-aligns, and signs release APK in `dist-apk/` (~45s).
 - `npm run release`: Publishes signed release APKs in parallel to GitHub with telemetry and verified checksums table.

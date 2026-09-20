@@ -283,6 +283,16 @@ async fn execute_download_pipeline(
         )
     })?;
 
+    let meta = fs::metadata(&src_file).map_err(|e| {
+        AppError::new(AppErrorCode::ConversionFailed, format!("Failed to read produced file metadata: {e}"))
+    })?;
+    if meta.len() == 0 {
+        return Err(AppError::new(
+            AppErrorCode::ConversionFailed,
+            "Produced media file is empty (0 bytes)",
+        ));
+    }
+
     // Update title in job if available from file stem
     if let Some(mut job) = store.get_job(job_id) {
         if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {

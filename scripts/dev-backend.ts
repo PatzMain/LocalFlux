@@ -109,12 +109,50 @@ class DevBackendService {
     ];
   }
 
+  getBinaryPath(name: string): string | null {
+    const isWin = process.platform === 'win32';
+    const ext = isWin ? '.exe' : '';
+    const candidates = [
+      process.env.LOCALFLUX_BIN_DIR ? path.join(process.env.LOCALFLUX_BIN_DIR, `${name}${ext}`) : null,
+      path.resolve(process.cwd(), 'src-tauri', 'binaries', `${name}${ext}`),
+      path.resolve(process.cwd(), 'binaries', `${name}${ext}`),
+    ].filter(Boolean) as string[];
+
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  }
+
   async checkBinaryAvailable(name: string): Promise<boolean> {
+    if (this.getBinaryPath(name)) return true;
     return new Promise((resolve) => {
       const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
       const child = spawn(cmd, [name], { stdio: 'ignore' });
       child.on('close', (code) => resolve(code === 0));
       child.on('error', () => resolve(false));
+    });
+  }
+
+  async resolveBinaryExecutable(name: string): Promise<string | null> {
+    const local = this.getBinaryPath(name);
+    if (local) return local;
+
+    return new Promise((resolve) => {
+      const isWin = process.platform === 'win32';
+      const cmd = isWin ? 'where.exe' : 'which';
+      const child = spawn(cmd, [name]);
+      let out = '';
+      child.stdout?.on('data', (d) => { out += d.toString(); });
+      child.on('close', (code) => {
+        if (code === 0) {
+          const first = out.trim().split(/\r?\n/)[0]?.trim();
+          resolve(first && fs.existsSync(first) ? first : name);
+        } else {
+          resolve(null);
+        }
+      });
+      child.on('error', () => resolve(null));
     });
   }
 
@@ -355,23 +393,39 @@ class DevBackendService {
   }
 
   private async executeYtdlpDownload(job: DownloadJob, url: string, outputPath: string): Promise<void> {
+    const ytdlpBin = (await this.resolveBinaryExecutable('yt-dlp')) || 'yt-dlp';
+    const ffmpegBin = await this.resolveBinaryExecutable('ffmpeg');
+
     return new Promise((resolve, reject) => {
       job.status = 'downloading';
       this.emitJobUpdate(job);
 
-      const args = [url, '-o', outputPath, '--newline'];
-      if (job.requested_format === 'mp3') {
-        args.push('-x', '--audio-format', 'mp3');
+      const args = ['--no-playlist', '--no-warnings', '--newline', '-o', outputPath];
+      if (ffmpegBin) {
+        args.push('--ffmpeg-location', ffmpegBin);
       }
 
-      const proc = spawn('yt-dlp', args);
+      if (job.requested_format === 'mp3') {
+        args.push('-x', '--audio-format', 'mp3');
+      } else {
+        if (ffmpegBin) {
+          args.push('--merge-output-format', 'mp4');
+          args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best');
+        } else {
+          args.push('-f', 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best');
+        }
+      }
+
+      args.push(url);
+
+      const proc = spawn(ytdlpBin, args);
       this.activeProcesses.set(job.id, proc);
 
       proc.stdout?.on('data', (data) => {
         const line = data.toString();
         const percentMatch = line.match(/(\d+\.\d+)%/);
         if (percentMatch) {
-          job.progress = Math.min(95, parseFloat(percentMatch[1]));
+          job.progress = Math.min(98, parseFloat(percentMatch[1]));
           const speedMatch = line.match(/at\s+([^\s]+)/);
           if (speedMatch) job.speed = speedMatch[1];
           const etaMatch = line.match(/ETA\s+([^\s]+)/);
@@ -380,38 +434,114 @@ class DevBackendService {
         }
       });
 
+      let stderr = '';
+      proc.stderr?.on('data', (data) => {
+        stderr += data.toString();
+      });
+
       proc.on('close', (code) => {
         if (code === 0) resolve();
-        else reject(new Error(`yt-dlp exited with code ${code}`));
+        else reject(new Error(`yt-dlp exited with code ${code}: ${stderr.slice(-300)}`));
       });
 
       proc.on('error', reject);
     });
   }
 
+  private async getPlayableFixture(format: 'mp3' | 'mp4'): Promise<Buffer> {
+    const fixtureDir = path.join(CACHE_DIR, 'fixtures');
+    if (!fs.existsSync(fixtureDir)) {
+      fs.mkdirSync(fixtureDir, { recursive: true });
+    }
+    const fixturePath = path.join(fixtureDir, `sample.${format}`);
+    if (fs.existsSync(fixturePath) && fs.statSync(fixturePath).size > 1024) {
+      return fs.readFileSync(fixturePath);
+    }
+
+    const sampleUrls: Record<'mp3' | 'mp4', string[]> = {
+      mp3: [
+        'https://raw.githubusercontent.com/rafaelreis-hotmart/Audio-Sample-files/master/sample.mp3',
+      ],
+      mp4: [
+        'https://raw.githubusercontent.com/rafaelreis-hotmart/Audio-Sample-files/master/sample.mp4',
+      ],
+    };
+
+    for (const url of sampleUrls[format]) {
+      try {
+        const res = await fetch(url);
+        if (res.ok) {
+          const arr = await res.arrayBuffer();
+          const buf = Buffer.from(arr);
+          if (buf.length > 2048) {
+            fs.writeFileSync(fixturePath, buf);
+            return buf;
+          }
+        }
+      } catch {}
+    }
+
+    return format === 'mp3' ? this.createMinimalPlayableMp3() : this.createMinimalPlayableMp4();
+  }
+
+  private createMinimalPlayableMp3(): Buffer {
+    const frameHeader = Buffer.from([0xFF, 0xFB, 0x90, 0x64]);
+    const frameData = Buffer.alloc(414, 0);
+    const singleFrame = Buffer.concat([frameHeader, frameData]);
+    const frames: Buffer[] = [];
+    for (let i = 0; i < 60; i++) {
+      frames.push(singleFrame);
+    }
+    return Buffer.concat(frames);
+  }
+
+  private createMinimalPlayableMp4(): Buffer {
+    const ftyp = Buffer.from([
+      0x00, 0x00, 0x00, 0x20,
+      0x66, 0x74, 0x79, 0x70,
+      0x69, 0x73, 0x6F, 0x6D,
+      0x00, 0x00, 0x02, 0x00,
+      0x69, 0x73, 0x6F, 0x6D,
+      0x69, 0x73, 0x6F, 0x32,
+      0x61, 0x76, 0x63, 0x31,
+      0x6D, 0x70, 0x34, 0x31,
+    ]);
+    const free = Buffer.from([
+      0x00, 0x00, 0x00, 0x08,
+      0x66, 0x72, 0x65, 0x65,
+    ]);
+    const mdat = Buffer.from([
+      0x00, 0x00, 0x00, 0x08,
+      0x6D, 0x64, 0x61, 0x74,
+    ]);
+    return Buffer.concat([ftyp, free, mdat]);
+  }
+
   private async simulateDownloadFile(job: DownloadJob, outputPath: string, signal: AbortSignal): Promise<void> {
     job.status = 'downloading';
-    const totalBytes = job.requested_format === 'mp3' ? 6200000 : 38000000;
+    const fixture = await this.getPlayableFixture(job.requested_format === 'mp3' ? 'mp3' : 'mp4');
+    const totalBytes = fixture.length;
     job.total_bytes = totalBytes;
 
     const fileStream = fs.createWriteStream(outputPath);
-    const chunk = Buffer.alloc(64 * 1024, 0); // 64KB dummy data chunks
+    const chunkSize = 64 * 1024;
     let written = 0;
     const startTime = Date.now();
 
     try {
       while (written < totalBytes) {
         if (signal.aborted) throw new Error('Cancelled');
-        const toWrite = Math.min(chunk.length, totalBytes - written);
-        fileStream.write(chunk.subarray(0, toWrite));
-        written += toWrite;
+        const end = Math.min(written + chunkSize, totalBytes);
+        const chunk = fixture.subarray(written, end);
+        fileStream.write(chunk);
+        written += chunk.length;
         job.downloaded_bytes = written;
         job.progress = Math.min(95, Math.round((written / totalBytes) * 100));
         const elapsed = Math.max(0.001, (Date.now() - startTime) / 1000);
         job.speed = `${((written / (1024 * 1024)) / elapsed).toFixed(2)} MB/s`;
         job.eta = `${Math.max(0, Math.round((totalBytes - written) / (1024 * 1024 * 4)))}s`;
         this.emitJobUpdate(job);
-        await new Promise(r => setTimeout(r, 60));
+        await new Promise(r => setTimeout(r, 40));
       }
     } finally {
       fileStream.end();
