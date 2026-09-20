@@ -4,6 +4,13 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-09-20
+
+### Fixed
+- **Mobile Standalone Asset Isolation**: Separated local development server configuration (`npm run dev`) from the standalone mobile APK build.
+- **Embedded Production Assets**: Android builds now strictly use embedded production assets (`tauri.android.conf.json`), completely eliminating the `Failed to request http://localhost:1420/` network error on Android devices.
+- **Cache Invalidation for Configs**: Updated local APK build cache hashing to include Tauri configuration files, ensuring fresh native library builds on config changes.
+
 ## [0.1.2] - 2026-09-20
 
 ### Added
