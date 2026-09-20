@@ -1,0 +1,566 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import type { Plugin, ViteDevServer } from 'vite';
+import type { AppSettings, DirectoryPreset, DownloadJob, DownloadRequest, MediaInfo, SystemInfo } from '../src/types';
+
+interface SseClient {
+  id: number;
+  res: http.ServerResponse;
+}
+
+const CACHE_DIR = path.resolve(process.cwd(), '.cache');
+const JOBS_FILE = path.join(CACHE_DIR, 'dev-jobs.json');
+
+function ensureCacheDir() {
+  if (!fs.existsSync(CACHE_DIR)) {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+  }
+}
+
+function loadSavedJobs(): DownloadJob[] {
+  try {
+    ensureCacheDir();
+    if (fs.existsSync(JOBS_FILE)) {
+      return JSON.parse(fs.readFileSync(JOBS_FILE, 'utf8'));
+    }
+  } catch {}
+  return [];
+}
+
+function persistJobs(jobs: DownloadJob[]) {
+  try {
+    ensureCacheDir();
+    fs.writeFileSync(JOBS_FILE, JSON.stringify(jobs, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[Dev Backend] Failed to persist jobs:', e);
+  }
+}
+
+class DevBackendService {
+  private jobs: DownloadJob[] = loadSavedJobs();
+  private abortControllers: Map<string, AbortController> = new Map();
+  private activeProcesses: Map<string, any> = new Map();
+  private sseClients: SseClient[] = [];
+  private clientIdCounter = 0;
+
+  addClient(res: http.ServerResponse): number {
+    const id = ++this.clientIdCounter;
+    this.sseClients.push({ id, res });
+    return id;
+  }
+
+  removeClient(id: number) {
+    this.sseClients = this.sseClients.filter(c => c.id !== id);
+  }
+
+  emit(event: string, payload: any) {
+    const data = JSON.stringify({ event, payload });
+    for (const client of this.sseClients) {
+      try {
+        client.res.write(`event: ${event}\ndata: ${data}\n\n`);
+      } catch {
+        // Client might have closed
+      }
+    }
+  }
+
+  emitJobUpdate(job: DownloadJob) {
+    const idx = this.jobs.findIndex(j => j.id === job.id);
+    if (idx >= 0) {
+      this.jobs[idx] = { ...job };
+    } else {
+      this.jobs.unshift({ ...job });
+    }
+    persistJobs(this.jobs);
+    this.emit('download-update', job);
+  }
+
+  getDefaultDownloadDir(): string {
+    const home = os.homedir();
+    const candidate = path.join(home, 'Downloads');
+    if (fs.existsSync(candidate)) return candidate;
+    return home;
+  }
+
+  getPresets(): DirectoryPreset[] {
+    const home = os.homedir();
+    return [
+      {
+        id: 'downloads',
+        label: 'Downloads',
+        path: path.join(home, 'Downloads'),
+        sublabel: 'User Downloads',
+      },
+      {
+        id: 'music',
+        label: 'Music',
+        path: path.join(home, 'Music'),
+        sublabel: 'User Music Library',
+      },
+      {
+        id: 'videos',
+        label: 'Videos',
+        path: path.join(home, 'Videos'),
+        sublabel: 'User Video Library',
+      },
+    ];
+  }
+
+  async checkBinaryAvailable(name: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
+      const child = spawn(cmd, [name], { stdio: 'ignore' });
+      child.on('close', (code) => resolve(code === 0));
+      child.on('error', () => resolve(false));
+    });
+  }
+
+  async getSystemInfo(): Promise<SystemInfo> {
+    const ytdlp = await this.checkBinaryAvailable('yt-dlp');
+    const ffmpeg = await this.checkBinaryAvailable('ffmpeg');
+    return {
+      platform: `${process.platform} (Node.js Dev Server)`,
+      ytdlp_available: ytdlp,
+      ffmpeg_available: ffmpeg,
+    };
+  }
+
+  async resolveMedia(url: string): Promise<MediaInfo> {
+    const trimmed = url.trim();
+
+    // Spotify compliance notice
+    if (trimmed.includes('spotify.com')) {
+      return {
+        url: trimmed,
+        title: 'Spotify Track - Legal Compliance Notice',
+        thumbnail: 'https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80',
+        duration: 180,
+        provider: 'spotify',
+        formats: [],
+        description: 'Spotify DRM Protected - Cannot rip catalog audio',
+      };
+    }
+
+    // YouTube detection
+    if (trimmed.includes('youtube.com') || trimmed.includes('youtu.be')) {
+      try {
+        const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(trimmed)}&format=json`;
+        const res = await fetch(oembedUrl);
+        if (res.ok) {
+          const data: any = await res.json();
+          return {
+            url: trimmed,
+            title: data.title || 'YouTube Video',
+            thumbnail: data.thumbnail_url || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=480&q=80',
+            duration: 240,
+            provider: 'youtube',
+            formats: [
+              { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 48000000 },
+              { format_id: '720-mp4', ext: 'mp4', resolution: '720p', filesize: 25000000 },
+              { format_id: 'best-mp3', ext: 'mp3', filesize: 7500000 },
+            ],
+            description: `Channel: ${data.author_name || 'YouTube Creator'}`,
+          };
+        }
+      } catch (err) {
+        console.warn('[Dev Backend] Failed to fetch YouTube oEmbed:', err);
+      }
+
+      // Fallback YouTube metadata
+      return {
+        url: trimmed,
+        title: 'YouTube Video (Dev Resolution)',
+        thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=480&q=80',
+        duration: 195,
+        provider: 'youtube',
+        formats: [
+          { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 35000000 },
+          { format_id: 'best-mp3', ext: 'mp3', filesize: 5500000 },
+        ],
+      };
+    }
+
+    // Direct Media
+    try {
+      const headRes = await fetch(trimmed, { method: 'HEAD' });
+      const contentLength = headRes.headers.get('content-length');
+      const contentType = headRes.headers.get('content-type') || '';
+      const sizeBytes = contentLength ? parseInt(contentLength, 10) : 15000000;
+      const fileName = path.basename(new URL(trimmed).pathname) || 'media';
+      const isVideo = contentType.includes('video') || fileName.endsWith('.mp4') || fileName.endsWith('.webm');
+
+      return {
+        url: trimmed,
+        title: fileName,
+        duration: 120,
+        provider: 'direct',
+        formats: [
+          {
+            format_id: isVideo ? 'direct-mp4' : 'direct-mp3',
+            ext: isVideo ? 'mp4' : 'mp3',
+            resolution: isVideo ? '1080p' : undefined,
+            filesize: sizeBytes,
+          },
+        ],
+      };
+    } catch {
+      const fileName = path.basename(trimmed) || 'direct-media';
+      return {
+        url: trimmed,
+        title: fileName,
+        provider: 'direct',
+        formats: [
+          { format_id: 'direct-mp4', ext: 'mp4', filesize: 10000000 },
+          { format_id: 'direct-mp3', ext: 'mp3', filesize: 5000000 },
+        ],
+      };
+    }
+  }
+
+  async startDownload(request: DownloadRequest): Promise<DownloadJob> {
+    const jobId = 'job-' + Math.random().toString(36).substring(2, 9);
+    const targetDir = request.output_dir || this.getDefaultDownloadDir();
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+
+    const cleanTitle = (request.url.split('/').pop() || 'localflux-download')
+      .split('?')[0]
+      .replace(/[^a-zA-Z0-9._-]/g, '_');
+    const finalFileName = `${cleanTitle}-${jobId.substring(4)}.${request.format}`;
+    const outputPath = path.join(targetDir, finalFileName);
+
+    const job: DownloadJob = {
+      id: jobId,
+      source_url: request.url,
+      provider: request.provider,
+      title: `LocalFlux - ${cleanTitle}`,
+      requested_format: request.format,
+      quality: request.quality,
+      status: 'queued',
+      progress: 0,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      speed: '0 MB/s',
+      eta: 'Calculating...',
+      output_path: outputPath,
+      created_at: new Date().toISOString(),
+    };
+
+    this.emitJobUpdate(job);
+
+    // Asynchronously handle download
+    this.executeDownload(job, request, outputPath).catch((err) => {
+      console.error('[Dev Backend] Download execution error:', err);
+      job.status = 'failed';
+      job.error = err.message || 'Download failed';
+      this.emitJobUpdate(job);
+    });
+
+    return job;
+  }
+
+  private async executeDownload(job: DownloadJob, request: DownloadRequest, outputPath: string) {
+    const controller = new AbortController();
+    this.abortControllers.set(job.id, controller);
+
+    try {
+      job.status = 'resolving';
+      job.progress = 5;
+      this.emitJobUpdate(job);
+
+      // Check if direct URL can be streamed
+      const isDirect = request.provider === 'direct' || request.url.match(/\.(mp4|mp3|m4a|webm|wav|ogg)(\?|$)/i);
+
+      if (isDirect) {
+        await this.streamDirectDownload(job, request.url, outputPath, controller.signal);
+      } else {
+        // For YouTube or complex URLs in dev mode:
+        // Try yt-dlp if installed on host, otherwise generate local simulation artifact
+        const hasYtdlp = await this.checkBinaryAvailable('yt-dlp');
+        if (hasYtdlp) {
+          await this.executeYtdlpDownload(job, request.url, outputPath);
+        } else {
+          await this.simulateDownloadFile(job, outputPath, controller.signal);
+        }
+      }
+
+      job.status = 'completed';
+      job.progress = 100;
+      job.speed = 'Done';
+      job.eta = '0s';
+      job.completed_at = new Date().toISOString();
+      this.emitJobUpdate(job);
+    } catch (err: any) {
+      if (controller.signal.aborted) {
+        job.status = 'cancelled';
+        job.error = 'Cancelled by user';
+      } else {
+        job.status = 'failed';
+        job.error = err.message || 'Download failed';
+      }
+      this.emitJobUpdate(job);
+    } finally {
+      this.abortControllers.delete(job.id);
+      this.activeProcesses.delete(job.id);
+    }
+  }
+
+  private async streamDirectDownload(job: DownloadJob, url: string, outputPath: string, signal: AbortSignal) {
+    const res = await fetch(url, { signal });
+    if (!res.ok || !res.body) {
+      throw new Error(`Failed to fetch media stream (HTTP ${res.status})`);
+    }
+
+    const contentLength = res.headers.get('content-length');
+    const totalBytes = contentLength ? parseInt(contentLength, 10) : 25000000;
+    job.total_bytes = totalBytes;
+    job.status = 'downloading';
+
+    const fileStream = fs.createWriteStream(outputPath);
+    const reader = res.body.getReader();
+    let downloaded = 0;
+    const startTime = Date.now();
+    let lastReport = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          fileStream.write(Buffer.from(value));
+          downloaded += value.length;
+          job.downloaded_bytes = downloaded;
+
+          const now = Date.now();
+          if (now - lastReport > 250 || downloaded === totalBytes) {
+            lastReport = now;
+            const elapsed = Math.max(0.001, (now - startTime) / 1000);
+            const speed = (downloaded / (1024 * 1024)) / elapsed;
+            job.speed = `${speed.toFixed(2)} MB/s`;
+            const remainingBytes = Math.max(0, totalBytes - downloaded);
+            const etaSec = speed > 0 ? Math.round((remainingBytes / (1024 * 1024)) / speed) : 0;
+            job.eta = `${etaSec}s`;
+            job.progress = Math.min(99, Math.round((downloaded / totalBytes) * 100));
+            this.emitJobUpdate(job);
+          }
+        }
+      }
+    } finally {
+      fileStream.end();
+    }
+  }
+
+  private async executeYtdlpDownload(job: DownloadJob, url: string, outputPath: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      job.status = 'downloading';
+      this.emitJobUpdate(job);
+
+      const args = [url, '-o', outputPath, '--newline'];
+      if (job.requested_format === 'mp3') {
+        args.push('-x', '--audio-format', 'mp3');
+      }
+
+      const proc = spawn('yt-dlp', args);
+      this.activeProcesses.set(job.id, proc);
+
+      proc.stdout?.on('data', (data) => {
+        const line = data.toString();
+        const percentMatch = line.match(/(\d+\.\d+)%/);
+        if (percentMatch) {
+          job.progress = Math.min(95, parseFloat(percentMatch[1]));
+          const speedMatch = line.match(/at\s+([^\s]+)/);
+          if (speedMatch) job.speed = speedMatch[1];
+          const etaMatch = line.match(/ETA\s+([^\s]+)/);
+          if (etaMatch) job.eta = etaMatch[1];
+          this.emitJobUpdate(job);
+        }
+      });
+
+      proc.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`yt-dlp exited with code ${code}`));
+      });
+
+      proc.on('error', reject);
+    });
+  }
+
+  private async simulateDownloadFile(job: DownloadJob, outputPath: string, signal: AbortSignal): Promise<void> {
+    job.status = 'downloading';
+    const totalBytes = job.requested_format === 'mp3' ? 6200000 : 38000000;
+    job.total_bytes = totalBytes;
+
+    const fileStream = fs.createWriteStream(outputPath);
+    const chunk = Buffer.alloc(64 * 1024, 0); // 64KB dummy data chunks
+    let written = 0;
+    const startTime = Date.now();
+
+    try {
+      while (written < totalBytes) {
+        if (signal.aborted) throw new Error('Cancelled');
+        const toWrite = Math.min(chunk.length, totalBytes - written);
+        fileStream.write(chunk.subarray(0, toWrite));
+        written += toWrite;
+        job.downloaded_bytes = written;
+        job.progress = Math.min(95, Math.round((written / totalBytes) * 100));
+        const elapsed = Math.max(0.001, (Date.now() - startTime) / 1000);
+        job.speed = `${((written / (1024 * 1024)) / elapsed).toFixed(2)} MB/s`;
+        job.eta = `${Math.max(0, Math.round((totalBytes - written) / (1024 * 1024 * 4)))}s`;
+        this.emitJobUpdate(job);
+        await new Promise(r => setTimeout(r, 60));
+      }
+    } finally {
+      fileStream.end();
+    }
+  }
+
+  cancelDownload(jobId: string) {
+    const controller = this.abortControllers.get(jobId);
+    if (controller) {
+      controller.abort();
+      this.abortControllers.delete(jobId);
+    }
+    const proc = this.activeProcesses.get(jobId);
+    if (proc) {
+      proc.kill();
+      this.activeProcesses.delete(jobId);
+    }
+    const target = this.jobs.find(j => j.id === jobId);
+    if (target) {
+      target.status = 'cancelled';
+      target.error = 'Cancelled by user';
+      this.emitJobUpdate(target);
+    }
+  }
+
+  getActiveJobs(): DownloadJob[] {
+    return this.jobs.filter(j => ['queued', 'resolving', 'downloading', 'converting'].includes(j.status));
+  }
+
+  getHistory(): DownloadJob[] {
+    return this.jobs;
+  }
+
+  clearHistory(jobId?: string) {
+    if (jobId) {
+      this.jobs = this.jobs.filter(j => j.id !== jobId);
+    } else {
+      this.jobs = this.jobs.filter(j => ['queued', 'resolving', 'downloading', 'converting'].includes(j.status));
+    }
+    persistJobs(this.jobs);
+  }
+
+  emergencyCleanup() {
+    for (const controller of this.abortControllers.values()) {
+      controller.abort();
+    }
+    this.abortControllers.clear();
+    for (const proc of this.activeProcesses.values()) {
+      try { proc.kill(); } catch {}
+    }
+    this.activeProcesses.clear();
+    this.jobs = [];
+    persistJobs(this.jobs);
+  }
+}
+
+export const devBackend = new DevBackendService();
+
+export function devBackendPlugin(): Plugin {
+  return {
+    name: 'vite-plugin-localflux-dev-backend',
+    configureServer(server: ViteDevServer) {
+      console.log('[Dev Backend] Initialized LocalFlux Node.js Dev Middleware');
+
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url || '';
+
+        // 1. SSE event stream
+        if (url === '/api/dev-events') {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+          });
+          res.write('\n');
+          const clientId = devBackend.addClient(res);
+          req.on('close', () => {
+            devBackend.removeClient(clientId);
+          });
+          return;
+        }
+
+        // 2. Dev IPC RPC
+        if (url === '/api/dev-ipc' && req.method === 'POST') {
+          let bodyStr = '';
+          req.on('data', chunk => { bodyStr += chunk; });
+          req.on('end', async () => {
+            try {
+              const { cmd, args } = JSON.parse(bodyStr || '{}');
+              let result: any = null;
+
+              switch (cmd) {
+                case 'resolve_media':
+                  result = await devBackend.resolveMedia(args?.url || '');
+                  break;
+                case 'start_download':
+                  result = await devBackend.startDownload(args?.request);
+                  break;
+                case 'cancel_download':
+                  devBackend.cancelDownload(args?.jobId);
+                  break;
+                case 'get_active_jobs':
+                  result = devBackend.getActiveJobs();
+                  break;
+                case 'get_history':
+                  result = devBackend.getHistory();
+                  break;
+                case 'clear_history':
+                  devBackend.clearHistory(args?.jobId);
+                  break;
+                case 'get_settings':
+                  result = {
+                    download_directory: devBackend.getDefaultDownloadDir(),
+                    max_concurrent_downloads: 1,
+                    auto_cleanup_temp: true,
+                  } as AppSettings;
+                  break;
+                case 'save_settings':
+                  // Handled in browser storage or dev backend
+                  result = undefined;
+                  break;
+                case 'get_system_info':
+                  result = await devBackend.getSystemInfo();
+                  break;
+                case 'get_directory_presets':
+                  result = devBackend.getPresets();
+                  break;
+                case 'select_download_directory':
+                  result = devBackend.getDefaultDownloadDir();
+                  break;
+                case 'emergency_cleanup':
+                  devBackend.emergencyCleanup();
+                  break;
+                default:
+                  console.warn(`[Dev Backend] Unhandled cmd: ${cmd}`);
+              }
+
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ result }));
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message || 'Dev IPC error' }));
+            }
+          });
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}

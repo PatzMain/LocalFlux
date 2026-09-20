@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { devBackendPlugin } from "./scripts/dev-backend";
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  base: "./",
+  plugins: [react(), devBackendPlugin()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

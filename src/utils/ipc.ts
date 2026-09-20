@@ -47,6 +47,33 @@ export function emitMockEvent<T>(event: string, payload: T) {
   }
 }
 
+let devEventSource: EventSource | null = null;
+
+function initDevSse() {
+  if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+  if (devEventSource || isTauriAvailable()) return;
+
+  try {
+    devEventSource = new EventSource("/api/dev-events");
+    devEventSource.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data?.event) {
+          emitMockEvent(data.event, data.payload);
+        }
+      } catch {}
+    };
+    devEventSource.addEventListener("download-update", (e: any) => {
+      try {
+        const data = JSON.parse(e.data);
+        emitMockEvent("download-update", data?.payload || data);
+      } catch {}
+    });
+  } catch (err) {
+    console.warn("[IPC] Dev event stream connection failed:", err);
+  }
+}
+
 /**
  * Safe event listener supporting both native Tauri event listeners and browser dev mock events.
  */
@@ -62,6 +89,8 @@ export async function safeListen<T>(
       console.warn(`[IPC] Tauri listen failed for '${event}', falling back to browser event listener:`, e);
     }
   }
+
+  initDevSse();
 
   const handler = (e: Event) => {
     const ce = e as CustomEvent<T>;
@@ -105,6 +134,24 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
  * Comprehensive dev mock implementation for pure browser development.
  */
 async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // 1. Try real execution via local Node dev server if available
+  if (typeof window !== "undefined" && typeof fetch !== "undefined") {
+    try {
+      initDevSse();
+      const res = await fetch("/api/dev-ipc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cmd, args }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return data.result as T;
+      }
+    } catch {
+      // Fall through to in-memory simulation if dev server endpoint is unreachable
+    }
+  }
+
   console.info(`[Dev Mock IPC] Executing command: ${cmd}`, args);
 
   switch (cmd) {
