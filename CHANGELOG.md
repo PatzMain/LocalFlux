@@ -4,6 +4,17 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-09-20
+
+### Added
+- **Embedded Native Android Engine**: Bundled `youtubedl-android:0.18.1` with native Python and FFmpeg binaries into the APK, enabling 100% on-device downloads with zero terminal or prerequisite setup.
+- **Removable SD Card SAF Support**: Enabled custom directory selection for external SD cards and arbitrary tree URIs via Android `DocumentsContract` document streaming.
+- **Friendly Storage Path Labels**: Added automatic path formatting to display human-readable labels (`SD Card > Videos`, `Internal Storage > Music`) in Settings and Converter UI.
+- **In-App Engine Updates**: Added automated startup check and manual "Check for yt-dlp Engine Update" action in Settings.
+- **Background Foreground Service**: Implemented Android `DownloadService` with real-time status bar notifications and battery optimization guards.
+- **Universal Mobile Playback (H.264 / AAC + Faststart)**: Enforced hardware-compatible AVC/AAC formats with ffmpeg `-movflags +faststart` (`moov` atom upfront) for instant, error-free playback in Google Photos, Gallery, and VLC.
+- **Container Header Validation**: Pre-commit header checks (`ftyp` atom check for MP4, ID3/MPEG sync for MP3) ensure non-corrupted media files before delivery.
+
 ## [0.1.1] - 2026-09-19
 
 ### Added
