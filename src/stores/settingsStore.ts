@@ -2,16 +2,37 @@ import { create } from "zustand";
 import { safeInvoke, isTauriAvailable } from "../utils/ipc";
 import { AppSettings, DirectoryPreset, DEFAULT_DIRECTORY_PRESETS, SystemInfo } from "../types";
 
+export function formatStoragePathForDisplay(raw: string): string {
+  if (!raw) return "Default Downloads";
+  if (raw.startsWith("content://")) {
+    const decoded = decodeURIComponent(raw);
+    if (decoded.includes("primary:")) {
+      const sub = decoded.substring(decoded.indexOf("primary:") + 8).trim();
+      return sub ? `Internal Storage > ${sub}` : "Internal Storage";
+    }
+    const match = decoded.match(/tree\/([A-Za-z0-9_-]+):(.*)/);
+    if (match) {
+      const vol = match[1];
+      const sub = match[2];
+      const volName = vol.includes("-") ? "SD Card" : vol;
+      return sub ? `${volName} > ${sub}` : volName;
+    }
+    return "SD Card / Custom Storage";
+  }
+  return raw;
+}
+
 interface SettingsStore {
   settings: AppSettings;
   systemInfo: SystemInfo | null;
   presets: DirectoryPreset[];
   activePresetId: string | null;
+  displayPath: string;
   loading: boolean;
   fetchSettings: () => Promise<void>;
   fetchPresets: () => Promise<void>;
   updateSettings: (newSettings: AppSettings) => Promise<void>;
-  setDownloadDirectory: (path: string, presetId?: string | null) => Promise<void>;
+  setDownloadDirectory: (path: string, presetId?: string | null, customDisplay?: string | null) => Promise<void>;
   pickDirectory: () => Promise<string | null>;
   fetchSystemInfo: () => Promise<void>;
 }
@@ -25,6 +46,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   systemInfo: null,
   presets: DEFAULT_DIRECTORY_PRESETS,
   activePresetId: "downloads",
+  displayPath: "Default Downloads",
   loading: false,
 
   fetchSettings: async () => {
@@ -35,6 +57,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       set({
         settings,
         activePresetId: matched ? matched.id : null,
+        displayPath: matched ? matched.label : formatStoragePathForDisplay(currentDir),
       });
     } catch (e) {
       console.warn("Failed to fetch settings:", e);
@@ -69,7 +92,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 
-  setDownloadDirectory: async (path: string, presetId?: string | null) => {
+  setDownloadDirectory: async (path: string, presetId?: string | null, customDisplay?: string | null) => {
     const current = get().settings;
     const updated: AppSettings = { ...current, download_directory: path };
     await get().updateSettings(updated);
@@ -79,7 +102,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         ? presetId
         : get().presets.find((p) => p.path === path)?.id || null;
 
-    set({ activePresetId: matched });
+    const display = customDisplay || (matched ? get().presets.find(p => p.id === matched)?.label : null) || formatStoragePathForDisplay(path);
+
+    set({ activePresetId: matched, displayPath: display });
   },
 
   pickDirectory: async (): Promise<string | null> => {
@@ -90,13 +115,17 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       return new Promise<string | null>((resolve) => {
         const handleDirectorySelected = (event: Event) => {
           window.removeEventListener("localflux-directory-selected", handleDirectorySelected);
-          const ce = event as CustomEvent<{ path?: string; cancelled?: boolean; error?: string }>;
-          if (ce.detail && !ce.detail.cancelled && ce.detail.path) {
-            get().setDownloadDirectory(ce.detail.path, null);
-            resolve(ce.detail.path);
-          } else {
-            resolve(null);
+          const ce = event as CustomEvent<{ path?: string; uri?: string; cancelled?: boolean; error?: string }>;
+          if (ce.detail && !ce.detail.cancelled) {
+            const raw = ce.detail.uri || ce.detail.path || "";
+            const friendly = ce.detail.path || formatStoragePathForDisplay(raw);
+            if (raw) {
+              get().setDownloadDirectory(raw, null, friendly);
+              resolve(raw);
+              return;
+            }
           }
+          resolve(null);
         };
 
         window.addEventListener("localflux-directory-selected", handleDirectorySelected);

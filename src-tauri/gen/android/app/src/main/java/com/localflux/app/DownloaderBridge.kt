@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import com.yausername.youtubedl_android.YoutubeDL
@@ -13,9 +14,10 @@ import com.yausername.youtubedl_android.YoutubeDLResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
 
 class DownloaderBridge(
     private val context: Context,
@@ -76,16 +78,6 @@ class DownloaderBridge(
         scope.launch(Dispatchers.IO) {
             var finalOutputPath = ""
             try {
-                // Determine target directory
-                val targetDir = if (!outputDirStr.isNullOrBlank()) {
-                    File(outputDirStr)
-                } else {
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                }
-                if (!targetDir.exists()) {
-                    targetDir.mkdirs()
-                }
-
                 // Temporary working dir for atomicity
                 val cacheDir = File(context.cacheDir, "localflux_scratch_$jobId")
                 if (!cacheDir.exists()) cacheDir.mkdirs()
@@ -98,6 +90,7 @@ class DownloaderBridge(
                 if (format.equals("mp3", ignoreCase = true)) {
                     request.addOption("-x")
                     request.addOption("--audio-format", "mp3")
+                    request.addOption("--add-metadata")
                     when (quality.lowercase()) {
                         "medium" -> request.addOption("--audio-quality", "4")
                         "low" -> request.addOption("--audio-quality", "8")
@@ -105,13 +98,15 @@ class DownloaderBridge(
                     }
                 } else {
                     request.addOption("--merge-output-format", "mp4")
+                    // Prioritize H.264 (avc1) video and AAC (mp4a) audio for universal hardware acceleration across all Android devices
                     val formatStr = when (quality.lowercase()) {
-                        "high" -> "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-                        "medium" -> "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-                        "low" -> "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-                        else -> "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+                        "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
+                        "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
+                        "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
+                        else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
                     }
                     request.addOption("-f", formatStr)
+                    request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
                 }
 
                 // Notify start
@@ -132,13 +127,59 @@ class DownloaderBridge(
                     else it.name.endsWith(".mp4", ignoreCase = true)
                 }
 
-                if (producedFile != null && producedFile.exists() && producedFile.length() > 0) {
-                    val destFile = File(targetDir, producedFile.name)
+                if (producedFile == null || !producedFile.exists() || producedFile.length() == 0L) {
+                    throw IllegalStateException("Produced media file not found or is 0 bytes")
+                }
+
+                // Verify basic container header validity
+                val isValid = if (format.equals("mp3", ignoreCase = true)) {
+                    isMp3HeaderValid(producedFile)
+                } else {
+                    isMp4HeaderValid(producedFile)
+                }
+                if (!isValid) {
+                    throw IllegalStateException("Produced file failed media container validity check")
+                }
+
+                // Write to target destination: SD Card SAF URI or Standard Filesystem
+                val isSaf = outputDirStr?.startsWith("content://") == true
+                if (isSaf && outputDirStr != null) {
+                    val treeUri = Uri.parse(outputDirStr)
+                    val mimeType = if (format.equals("mp3", ignoreCase = true)) "audio/mpeg" else "video/mp4"
+
+                    val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+                    val newDocUri = DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parentDocUri,
+                        mimeType,
+                        producedFile.name
+                    ) ?: throw IOException("Failed to create document in SAF folder: $outputDirStr")
+
+                    context.contentResolver.openOutputStream(newDocUri)?.use { output ->
+                        producedFile.inputStream().use { input ->
+                            input.copyTo(output)
+                        }
+                    } ?: throw IOException("Failed to open output stream for SAF document")
+
+                    finalOutputPath = newDocUri.toString()
+                    emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", producedFile.length(), producedFile.length(), finalOutputPath)
+                } else {
+                    // Standard filesystem path (e.g. Internal Storage preset)
+                    val targetDir = if (!outputDirStr.isNullOrBlank()) {
+                        File(outputDirStr)
+                    } else {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    if (!targetDir.exists()) {
+                        targetDir.mkdirs()
+                    }
+
+                    val destFile = resolveUniqueFile(targetDir, producedFile.name)
                     producedFile.copyTo(destFile, overwrite = true)
-                    producedFile.delete()
                     finalOutputPath = destFile.absolutePath
 
-                    // Trigger Android Media Scanner so file appears immediately in user's Gallery / Music Player
                     try {
                         val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
                         mediaScanIntent.data = Uri.fromFile(destFile)
@@ -146,8 +187,6 @@ class DownloaderBridge(
                     } catch (_: Exception) {}
 
                     emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", destFile.length(), destFile.length(), finalOutputPath)
-                } else {
-                    throw IllegalStateException("Produced media file not found or is 0 bytes")
                 }
 
             } catch (e: Exception) {
@@ -179,6 +218,52 @@ class DownloaderBridge(
             YoutubeDL.getInstance().destroyProcessById(jobId)
             stopForegroundService()
             true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun resolveUniqueFile(dir: File, fileName: String): File {
+        var file = File(dir, fileName)
+        if (!file.exists()) return file
+        val dotIdx = fileName.lastIndexOf('.')
+        val baseName = if (dotIdx > 0) fileName.substring(0, dotIdx) else fileName
+        val ext = if (dotIdx > 0) fileName.substring(dotIdx) else ""
+        var count = 1
+        while (file.exists()) {
+            file = File(dir, "$baseName ($count)$ext")
+            count++
+        }
+        return file
+    }
+
+    private fun isMp4HeaderValid(file: File): Boolean {
+        if (file.length() < 16) return false
+        return try {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(12)
+                val read = input.read(buf)
+                if (read < 8) return false
+                val type = String(buf, 4, 4, Charsets.US_ASCII)
+                type == "ftyp"
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isMp3HeaderValid(file: File): Boolean {
+        if (file.length() < 10) return false
+        return try {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(4)
+                val read = input.read(buf)
+                if (read < 3) return false
+                // Check ID3 tag ("ID3") or MPEG frame sync (0xFF, upper 3 bits 0xE0)
+                val isId3 = buf[0] == 'I'.code.toByte() && buf[1] == 'D'.code.toByte() && buf[2] == '3'.code.toByte()
+                val isSync = (buf[0].toInt() and 0xFF == 0xFF) && ((buf[1].toInt() and 0xE0) == 0xE0)
+                isId3 || isSync
+            }
         } catch (_: Exception) {
             false
         }

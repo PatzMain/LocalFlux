@@ -64,4 +64,6 @@ fn test_youtube_download_args_generation() {
     );
     assert!(mp4_args.contains(&"--merge-output-format"));
     assert!(mp4_args.contains(&"mp4"));
+    assert!(mp4_args.contains(&"--postprocessor-args"));
+    assert!(mp4_args.contains(&"ffmpeg:-movflags +faststart"));
 }

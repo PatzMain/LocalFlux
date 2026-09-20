@@ -19,7 +19,7 @@ import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
 import { MediaFormatType, MediaInfo, MediaQuality } from "../../types";
 import { useDownloadStore } from "../../stores/downloadStore";
-import { useSettingsStore } from "../../stores/settingsStore";
+import { useSettingsStore, formatStoragePathForDisplay } from "../../stores/settingsStore";
 
 interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -386,8 +386,11 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
             </div>
 
             {/* Current Path Label */}
-            <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-300 truncate">
-              {selectedDir || settings.download_directory || "Default Downloads"}
+            <div
+              className="bg-slate-950/80 border border-slate-800/80 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-300 truncate"
+              title={selectedDir || settings.download_directory || "Default Downloads"}
+            >
+              {formatStoragePathForDisplay(selectedDir || settings.download_directory)}
             </div>
           </div>
 

@@ -22,6 +22,7 @@ export const SettingsView: React.FC = () => {
     settings,
     presets,
     systemInfo,
+    displayPath,
     fetchSettings,
     fetchPresets,
     setDownloadDirectory,
@@ -94,7 +95,8 @@ export const SettingsView: React.FC = () => {
               <input
                 type="text"
                 readOnly
-                value={settings.download_directory || "Default Downloads"}
+                value={displayPath || "Default Downloads"}
+                title={settings.download_directory || "Default Downloads"}
                 className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-300"
               />
               <Button

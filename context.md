@@ -6,7 +6,8 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 - No media uploaded to any server.
 - No remote conversion service.
 - All extraction, conversion, temporary scratch storage, and final output files happen locally on device.
-- Final files saved via Android Storage Access Framework (SAF) / user-selected Downloads directory.
+- Final files saved via Android Storage Access Framework (SAF) / user-selected Downloads directory, with full support for removable SD card tree URIs and user-friendly directory labels.
+- Universal mobile media playback: Enforced H.264/AAC transcoding with ffmpeg `+faststart` (moov atom upfront) and container header validation for flawless playback in Android Gallery, Google Photos, and VLC.
 - Never embeds API keys, tokens, or credentials.
 
 ## Architecture & Codebase Structure
@@ -54,7 +55,7 @@ src-tauri/
   gen/android/
     app/src/main/java/com/localflux/app/
       MainActivity.kt                 # JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
-      DownloaderBridge.kt             # WebView JS Interface executing bundled youtubedl-android, in-app yt-dlp update, and progress events
+      DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service displaying active download progress notification in status bar
       SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
