@@ -58,16 +58,17 @@ src-tauri/
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
 
 scripts/
+  dev-backend.ts        # Vite Node.js dev middleware (real media resolution, downloads to OS Downloads, SSE events)
   bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
-  publish-release.mjs   # Streamed GitHub release publisher with git credential fill, checksums table, and telemetry
+  publish-release.mjs   # Parallel GitHub release publisher with git credential fill, checksums table, and telemetry
 
-build-apk.ps1           # Fast local build script (<60s) with smart SHA-256 Rust input hashing, zipalign & apksigner
+build-apk.ps1           # Fast local build script (<60s) with smart SHA-256 inputs hashing, custom-protocol, zipalign & apksigner
 
 ## Available Commands & Verification
-- `npm run dev`: Starts local Vite development server.
+- `npm run dev`: Starts local Vite development server with Node dev backend for real browser testing.
 - `npm run build`: Compiles TypeScript and packages production Vite assets.
 - `npm run build:apk`: Builds, optimizes, zip-aligns, and signs release APK in `dist-apk/` (~45s).
-- `npm run publish:release`: Publishes signed release APK to GitHub with telemetry and verified checksums table.
+- `npm run release`: Publishes signed release APKs in parallel to GitHub with telemetry and verified checksums table.
 - `npm run version:bump <patch|minor|major>`: Atomically updates version across all project configurations and changelog.
 - `npm run test`: Executes Vitest suite + Rust Cargo test suite.
 - `npm run test:unit`: Executes TypeScript unit tests.

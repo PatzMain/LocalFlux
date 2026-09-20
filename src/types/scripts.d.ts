@@ -42,7 +42,8 @@ declare module '*/scripts/publish-release.mjs' {
     releaseId: number,
     asset: AssetChecksum,
     token: string,
-    maxRetries?: number
+    maxRetries?: number,
+    isParallel?: boolean
   ): Promise<any>;
   export async function publishRelease(options?: any): Promise<any>;
 }
