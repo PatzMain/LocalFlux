@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer utilities {
+  /* Safe areas - native root view manages system bar framing; zeroed to prevent double padding */
+  .safe-bottom {
+    padding-bottom: 0px;
+  }
+
+  .safe-top {
+    padding-top: 0px;
+  }
+}
+
 :root {
   color-scheme: dark;
 }

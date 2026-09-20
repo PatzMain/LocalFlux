@@ -25,7 +25,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/90 backdrop-blur-lg border-t border-slate-800/80 px-2 py-1.5 max-w-md mx-auto sm:relative sm:max-w-none sm:bg-slate-900/40 sm:border-t-0 sm:border-b">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/90 backdrop-blur-lg border-t border-slate-800/80 px-2 py-1.5 max-w-md mx-auto sm:relative sm:max-w-none sm:bg-slate-900/40 sm:border-t-0 sm:border-b safe-bottom">
       <div className="flex justify-around items-center">
         {tabs.map((tab) => {
           const Icon = tab.icon;

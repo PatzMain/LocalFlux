@@ -56,7 +56,7 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
+      MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
       DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, state & initDeferred synchronization, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
       SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule (AndroidSaf alias), and FileProvider installer

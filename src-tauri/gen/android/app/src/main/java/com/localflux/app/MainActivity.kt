@@ -2,8 +2,13 @@ package com.localflux.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.launch
 
 class MainActivity : TauriActivity() {
@@ -27,7 +32,27 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes.layoutInDisplayCutoutMode =
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+    }
+    window.statusBarColor = android.graphics.Color.BLACK
+    window.navigationBarColor = android.graphics.Color.BLACK
+
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+
     super.onCreate(savedInstanceState)
+    configureSystemBars()
+
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, insets ->
+      val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      val bars = insets.getInsets(types)
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      WindowInsetsCompat.Builder(insets)
+        .setInsets(types, androidx.core.graphics.Insets.NONE)
+        .build()
+    }
     try {
       startService(Intent(this, MediaCleanupSentinelService::class.java))
     } catch (e: Throwable) {
@@ -113,6 +138,26 @@ class MainActivity : TauriActivity() {
       } else {
         safBridge?.onDirectorySelectionCancelled(null)
       }
+    }
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      configureSystemBars()
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    configureSystemBars()
+  }
+
+  private fun configureSystemBars() {
+    WindowCompat.getInsetsController(window, window.decorView).let { controller ->
+      controller.show(WindowInsetsCompat.Type.systemBars())
+      controller.isAppearanceLightStatusBars = false
+      controller.isAppearanceLightNavigationBars = false
     }
   }
 
