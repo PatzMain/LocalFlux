@@ -113,14 +113,14 @@
   - [ ] 13.4 Push commits to GitHub (`git push origin main`) <!-- id: 13.4 -->
   - [ ] 13.5 Publish release via `npm run release` <!-- id: 13.5 -->
 
-- [ ] 14. Fix Default Download Location & Backend Connection Status <!-- id: 14 -->
-  - [ ] 14.1 Android SAF permission hardening & `verifyStorageLocation` in `MainActivity.kt` & `SafBridge.kt` <!-- id: 14.1 -->
-  - [ ] 14.2 Rust SAF URI support & `verify_storage_location` command in `storage.rs`, `saf.rs`, `download.rs`, `lib.rs` <!-- id: 14.2 -->
-  - [ ] 14.3 IPC bridge & dev mock storage verification support in `ipc.ts` <!-- id: 14.3 -->
-  - [ ] 14.4 `settingsStore.ts` live connection state (`storageStatus`) & persistent directory sync <!-- id: 14.4 -->
-  - [ ] 14.5 Converter view synchronization & live connection badge in `ConverterView.tsx` <!-- id: 14.5 -->
-  - [ ] 14.6 Settings view synchronization & live connection badge in `SettingsView.tsx` <!-- id: 14.6 -->
-  - [ ] 14.7 Automated tests for directory update & verification in `download_location.test.ts` <!-- id: 14.7 -->
-  - [ ] 14.8 Verify build, typecheck, tests, and update documentation (`context.md`, `task.md`) <!-- id: 14.8 -->
+- [x] 14. Fix Default Download Location & Backend Connection Status <!-- id: 14 -->
+  - [x] 14.1 Android SAF permission hardening & `verifyStorageLocation` in `MainActivity.kt` & `SafBridge.kt` <!-- id: 14.1 -->
+  - [x] 14.2 Rust SAF URI support & `verify_storage_location` command in `storage.rs`, `saf.rs`, `download.rs`, `lib.rs` <!-- id: 14.2 -->
+  - [x] 14.3 IPC bridge & dev mock storage verification support in `ipc.ts` <!-- id: 14.3 -->
+  - [x] 14.4 `settingsStore.ts` live connection state (`storageStatus`) & persistent directory sync <!-- id: 14.4 -->
+  - [x] 14.5 Converter view synchronization & live connection badge in `ConverterView.tsx` <!-- id: 14.5 -->
+  - [x] 14.6 Settings view synchronization & live connection badge in `SettingsView.tsx` <!-- id: 14.6 -->
+  - [x] 14.7 Automated tests for directory update & verification in `download_location.test.ts` <!-- id: 14.7 -->
+  - [x] 14.8 Verify build, typecheck, tests, and update documentation (`context.md`, `task.md`) <!-- id: 14.8 -->
 
 

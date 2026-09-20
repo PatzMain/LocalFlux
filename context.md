@@ -20,13 +20,13 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 ```text
 src/
   types/
-    index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings
+    index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings, StorageStatus
     scripts.d.ts        # Declarations for release pipeline scripts
   features/
-    converter/          # URL input, auto-detection, preview, format/quality controls, custom save location & presets
+    converter/          # URL input, auto-detection, preview, format/quality controls, auto-persistent save location & live backend storage connection pill
     downloads/          # Active downloads queue with progress, speed, ETA, cancel
     history/            # Download history with open/remove/clear
-    settings/           # Storage directory (SAF folder picker + presets), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
+    settings/           # Storage directory (SAF folder picker + presets + live connection badge), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
     updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
@@ -39,7 +39,7 @@ src/
     layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)
   stores/
     downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
-    settingsStore.ts    # Settings store with presets, custom path, SAF directory picker
+    settingsStore.ts    # Settings store with presets, custom path, SAF directory picker, storageStatus live verification & auto-persistence
   utils/
     formatters.ts       # Duration, bytes, date formatting
     ipc.ts              # Resilient IPC abstraction (Tauri native bridge, direct Android callback bus, DOM events, and browser dev simulation)
@@ -51,11 +51,11 @@ src-tauri/
   tauri.android.conf.json # Android platform override (devUrl: null, frontendDist: ../dist)
   icons/                # Platform icons (transparent background, electric cyan/indigo flux vortex emblem: desktop PNGs, ICO, ICNS, iOS, and Android mipmaps)
   src/
-    commands/           # Tauri commands: download (per-job output_dir), media, storage (presets), system, updater
+    commands/           # Tauri commands: download (per-job output_dir), media, storage (presets, verify_storage_location), system, updater
     providers/          # YouTube, Spotify, and Direct providers in Rust
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
-    storage/            # Path validation, collision avoidance (Song (1).mp3), atomic moves, persistence
+    storage/            # Path validation, collision avoidance (Song (1).mp3), atomic moves, persistence, SAF URI write support
     lifecycle/          # Task killer, emergency cleanup, Android JNI hook (onTaskRemoved)
     errors.rs           # Structured errors (INVALID_URL, UNSUPPORTED_PROVIDER, etc.)
     lib.rs              # Tauri initialization, command registration, panic hook
@@ -66,7 +66,7 @@ src-tauri/
       MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
       DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, state & initDeferred synchronization, getActiveJobIds inspection, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
-      SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule (AndroidSaf alias), and FileProvider installer
+      SafBridge.kt                    # SAF directory picker, storage presets, verifyStorageLocation, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
     app/localflux-release.jks         # Integrated Gradle release keystore

@@ -41,7 +41,6 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     fetchPresets,
     setDownloadDirectory,
     pickDirectory,
-    verifyStorageLocation,
   } = useSettingsStore();
 
   const [url, setUrl] = useState("");
@@ -279,7 +278,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
                   <span>{mediaInfo.author}</span>
                 </p>
               )}
-              {mediaInfo.duration > 0 && (
+              {mediaInfo.duration !== undefined && mediaInfo.duration > 0 && (
                 <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500">
                   <Clock className="size-3" />
                   <span>{formatDuration(mediaInfo.duration)}</span>
