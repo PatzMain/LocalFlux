@@ -256,7 +256,20 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
     }
   }
 
-  // 2. Native Tauri Desktop IPC
+  // 2. Android SafBridge verification check
+  if (cmd === "verify_storage_location") {
+    const safBridge = typeof window !== "undefined" ? (window as any).SafBridge : null;
+    if (safBridge?.verifyStorageLocation) {
+      try {
+        const raw = safBridge.verifyStorageLocation(args?.path as string);
+        return JSON.parse(raw) as T;
+      } catch (e) {
+        console.error("[IPC] Android SafBridge verifyStorageLocation failed:", e);
+      }
+    }
+  }
+
+  // 3. Native Tauri Desktop IPC
   if (isTauriAvailable()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -546,6 +559,19 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
 
     case "select_download_directory": {
       return "/storage/emulated/0/Download" as T;
+    }
+
+    case "verify_storage_location": {
+      const targetPath = (args?.path as string) || "/storage/emulated/0/Download";
+      const isSaf = targetPath.startsWith("content://");
+      return {
+        accessible: true,
+        writable: true,
+        path: targetPath,
+        display_name: isSaf ? "SAF Storage" : (targetPath.split("/").pop() || "Downloads"),
+        is_saf: isSaf,
+        error: null,
+      } as T;
     }
 
     case "emergency_cleanup": {

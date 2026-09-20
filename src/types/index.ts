@@ -81,6 +81,15 @@ export interface DirectoryPreset {
   sublabel: string;
 }
 
+export interface StorageStatus {
+  accessible: boolean;
+  writable: boolean;
+  path: string;
+  display_name: string;
+  is_saf: boolean;
+  error?: string | null;
+}
+
 export const DEFAULT_DIRECTORY_PRESETS: DirectoryPreset[] = [
   {
     id: "downloads",
