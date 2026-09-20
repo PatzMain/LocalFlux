@@ -4,6 +4,18 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.9] - 2026-09-20
+
+### Added
+- **Tactile Cyber-Minimalist Redesign**: Complete visual overhaul built around deep OLED obsidian (`#030712`), frosted glass surfaces (`border-white/10`, `backdrop-blur-xl`), and restrained electric cyan accents (`#06b6d4`).
+- **Responsive Adaptive Layout**: Replaced the fixed container with a fluid `max-w-5xl` layout featuring an ergonomic floating bottom dock on mobile phones (`<640px`) and integrated top-bar navigation pills on desktop and tablets (`>=768px`).
+- **Official Brand SVG Registry**: Added verified vector SVGs for YouTube, Spotify, and Direct media sources in `BrandIcons.tsx`.
+- **Instant Hero Converter**: Redesigned converter view featuring a 1-tap clipboard paste button, format selector pills (Audio vs Video), and quick SAF storage location chips.
+- **Rich Telemetry Queue**: Monospace tabular numbers (`font-mono tabular-nums`) displaying real-time download speed (MB/s), ETA, and bytes downloaded with cancellation controls.
+- **Media Library History Grid**: Responsive multi-column grid with All/Audio/Video filtering, file launch buttons, and output path badges.
+- **Grouped Settings Architecture**: Responsive two-column configuration screen grouping storage directory management, concurrency limits, system diagnostics, updater status, and emergency cache cleanup.
+- **Tactile Ergonomics**: Minimum 44x44px touch targets across all mobile buttons, active press scale physics (`active:scale-[0.98]`), and mobile zoom-prevention font sizes (`text-base sm:text-sm`).
+
 ## [0.1.8] - 2026-09-20
 
 ### Added
