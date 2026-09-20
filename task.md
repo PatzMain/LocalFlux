@@ -84,3 +84,13 @@
   - [x] 10.4 Add unit tests in `src/tests/unit/android_event_delivery.test.ts` <!-- id: 10.4 -->
   - [x] 10.5 Verify test suite, typecheck, and build <!-- id: 10.5 -->
   - [x] 10.6 Stage and commit logical step <!-- id: 10.6 -->
+
+- [x] 11. New App Logo Design (Transparent Background, No Text) <!-- id: 11 -->
+  - [x] 11.1 Design sleek vector SVG logo with transparent background <!-- id: 11.1 -->
+  - [x] 11.2 Update `app-icon.svg` and `public/app-icon.svg` <!-- id: 11.2 -->
+  - [x] 11.3 Generate master PNG and compile Tauri platform icons (`src-tauri/icons`) <!-- id: 11.3 -->
+  - [x] 11.4 Synchronize transparent Android mipmaps and adaptive icon background <!-- id: 11.4 -->
+  - [x] 11.5 Integrate new logo into in-app header UI (`Header.tsx`) <!-- id: 11.5 -->
+  - [x] 11.6 Verify build, typecheck, and tests <!-- id: 11.6 -->
+  - [x] 11.7 Update `context.md` and commit changes <!-- id: 11.7 -->
+

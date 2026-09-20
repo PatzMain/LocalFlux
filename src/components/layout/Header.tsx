@@ -1,5 +1,5 @@
 import React from "react";
-import { DownloadCloud, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { CURRENT_APP_VERSION } from "../../features/updater";
 
 interface HeaderProps {
@@ -17,9 +17,11 @@ export const Header: React.FC<HeaderProps> = ({ activeTab }) => {
   return (
     <header className="sticky top-0 z-30 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 px-4 py-3 flex items-center justify-between safe-top">
       <div className="flex items-center space-x-2.5">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-md shadow-blue-500/20">
-          <DownloadCloud className="w-5 h-5 text-white" />
-        </div>
+        <img
+          src="/app-icon.png"
+          alt="LocalFlux Logo"
+          className="w-8 h-8 object-contain drop-shadow-[0_2px_8px_rgba(56,189,248,0.25)] select-none"
+        />
         <div>
           <h1 className="text-base font-bold tracking-tight text-white flex items-center gap-1.5">
             LocalFlux
