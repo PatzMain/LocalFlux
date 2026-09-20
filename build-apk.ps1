@@ -266,6 +266,14 @@ if (-not (Test-Path $DistApkDir)) {
 $FinalVersionApk = Join-Path $DistApkDir "$AppName-v$AppVersion.apk"
 $FinalReleaseApk = Join-Path $DistApkDir "$AppName-release.apk"
 
+# Prune older historical APKs to ensure dist-apk/ only retains the latest release artifacts (Catalyst Mobile pattern)
+Get-ChildItem -Path $DistApkDir -Filter "*.apk" -File -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.FullName -ne $FinalVersionApk -and $_.FullName -ne $FinalReleaseApk) {
+        Write-Host "  -> Pruned stale historical build: $($_.Name)" -ForegroundColor DarkGray
+        Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($SkipSign) {
     Write-Host "  -> -SkipSign flag specified: skipping alignment and signing." -ForegroundColor Yellow
     Copy-Item -Path $unsignedApkPath -Destination $FinalVersionApk -Force

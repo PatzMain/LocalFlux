@@ -25,7 +25,11 @@ declare module '*/scripts/publish-release.mjs' {
   export function getGitCommitSha(cwd?: string): string;
   export function getRemoteRepoInfo(cwd?: string): { owner: string; repo: string };
   export function getGitHubToken(cwd?: string): string | null;
-  export function computeAssetChecksums(distDir: string): AssetChecksum[];
+  export function computeAssetChecksums(
+    distDir: string,
+    targetVersion?: string | null,
+    options?: { appName?: string; single?: boolean }
+  ): AssetChecksum[];
   export function extractChangelogSection(changelogPath: string, version: string): string;
   export function formatReleaseBody(version: string, changelogNotes: string, checksums: AssetChecksum[]): string;
   export async function checkCommitPushed(owner: string, repo: string, sha: string, token: string | null): Promise<boolean | null>;

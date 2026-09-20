@@ -64,12 +64,51 @@ export function getGitHubToken(cwd = ROOT_DIR) {
   return null;
 }
 
-export function computeAssetChecksums(distDir) {
+export function computeAssetChecksums(distDir, targetVersion = null, options = {}) {
   if (!fs.existsSync(distDir)) {
     return [];
   }
-  const files = fs.readdirSync(distDir).filter(f => f.endsWith('.apk'));
-  return files.map(fileName => {
+
+  // 1. Resolve target version: explicit parameter, or package.json version
+  let version = targetVersion;
+  if (!version) {
+    try {
+      const pkgPath = path.join(distDir, '..', 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
+      }
+    } catch {}
+  }
+
+  const appName = options.appName || 'LocalFlux';
+  const isSingle = Boolean(options.single);
+
+  // If version is resolved, explicitly target only primary versioned APK and generic release APK (Catalyst Mobile pattern)
+  const targetFileNames = [];
+  if (version) {
+    const primaryName = `${appName}-v${version}.apk`;
+    const genericName = `${appName}-release.apk`;
+
+    const primaryPath = path.join(distDir, primaryName);
+    if (fs.existsSync(primaryPath)) {
+      targetFileNames.push(primaryName);
+    }
+
+    if (!isSingle) {
+      const genericPath = path.join(distDir, genericName);
+      if (fs.existsSync(genericPath)) {
+        targetFileNames.push(genericName);
+      }
+    }
+  }
+
+  // Fallback: If no versioned target matched, process files ending in .apk
+  let filesToProcess = targetFileNames;
+  if (filesToProcess.length === 0 && !version) {
+    filesToProcess = fs.readdirSync(distDir).filter(f => f.endsWith('.apk'));
+  }
+
+  return filesToProcess.map(fileName => {
     const fullPath = path.join(distDir, fileName);
     const stat = fs.statSync(fullPath);
     const content = fs.readFileSync(fullPath);
@@ -326,12 +365,27 @@ export async function publishRelease(options = {}) {
   }
 
   // 4. Compute Checksums of APKs
-  const checksums = computeAssetChecksums(distDir);
+  const checksums = computeAssetChecksums(distDir, version, options);
   if (checksums.length === 0) {
-    throw new Error(`No APK assets found in ${distDir}. Run build-apk.ps1 first!`);
+    throw new Error(
+      `Required APK assets for v${version} not found in ${distDir}.\n` +
+      `Expected: LocalFlux-v${version}.apk and LocalFlux-release.apk.\n` +
+      `Run "npm run build:apk" first!`
+    );
   }
-  console.log(`[Publisher] Found ${checksums.length} release assets in dist-apk/:`);
+  console.log(`[Publisher] Found ${checksums.length} release assets for v${version} in dist-apk/:`);
   checksums.forEach(c => console.log(`  - ${c.fileName} (${c.sizeMb} MB) | SHA-256: ${c.hash.substring(0, 16)}...`));
+
+  // Dry-Run Handling
+  if (options.dryRun) {
+    console.log(`\n🔍 [DRY-RUN] Execution summary:`);
+    console.log(` - Tag: v${version}`);
+    console.log(` - Target: ${owner}/${repo}`);
+    console.log(` - Assets to publish (${checksums.length}):`);
+    checksums.forEach(c => console.log(`   * ${c.fileName} (${c.sizeMb} MB) [SHA-256: ${c.hash}]`));
+    console.log(`\n✨ Dry-run validation successful. No remote changes made.\n`);
+    return { dryRun: true, version, checksums };
+  }
 
   // 5. Build Release Notes
   const changelogNotes = extractChangelogSection(changelogPath, version);
@@ -381,8 +435,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const allowUnpushed = args.includes('--allow-unpushed');
   const draft = args.includes('--draft');
   const prerelease = args.includes('--prerelease');
+  const single = args.includes('--single');
+  const dryRun = args.includes('--dry-run');
 
-  publishRelease({ allowUnpushed, draft, prerelease })
+  publishRelease({ allowUnpushed, draft, prerelease, single, dryRun })
     .then(() => process.exit(0))
     .catch(err => {
       console.error(`\n[Publisher Error] ${err.message}`);

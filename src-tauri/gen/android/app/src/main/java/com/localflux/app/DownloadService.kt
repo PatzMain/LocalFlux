@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -40,12 +41,33 @@ class DownloadService : Service() {
 
         when (action) {
             ACTION_START_DOWNLOAD, ACTION_UPDATE_PROGRESS -> {
-                val notification = buildNotification(title, status, progress)
-                startForeground(NOTIFICATION_ID, notification)
+                try {
+                    val notification = buildNotification(title, status, progress)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("LocalFlux", "Failed to startForeground on DownloadService", t)
+                }
             }
             ACTION_STOP_DOWNLOAD -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        stopForeground(true)
+                    }
+                    stopSelf()
+                } catch (t: Throwable) {
+                    android.util.Log.w("LocalFlux", "Failed to stop DownloadService", t)
+                }
             }
         }
 

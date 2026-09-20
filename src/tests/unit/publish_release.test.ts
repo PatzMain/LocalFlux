@@ -27,7 +27,7 @@ describe('GitHub Release Publisher', () => {
   });
 
   describe('computeAssetChecksums', () => {
-    it('computes sha256 checksums for all APK files in directory', () => {
+    it('computes sha256 checksums for all APK files in directory as fallback', () => {
       const apk1 = path.join(tempDir, 'LocalFlux-v0.1.0.apk');
       const apk2 = path.join(tempDir, 'LocalFlux-release.apk');
       const dummyTxt = path.join(tempDir, 'ignore.txt');
@@ -48,6 +48,39 @@ describe('GitHub Release Publisher', () => {
       expect(item2).toBeDefined();
       const expectedHash2 = crypto.createHash('sha256').update('APK-BINARY-DATA-2').digest('hex');
       expect(item2?.hash).toBe(expectedHash2);
+    });
+
+    it('targets strictly current version APK and release APK, ignoring historical APKs (Catalyst Mobile pattern)', () => {
+      const staleApk1 = path.join(tempDir, 'LocalFlux-v0.1.0.apk');
+      const staleApk2 = path.join(tempDir, 'LocalFlux-v0.1.2.apk');
+      const currentApk = path.join(tempDir, 'LocalFlux-v0.1.3.apk');
+      const releaseApk = path.join(tempDir, 'LocalFlux-release.apk');
+
+      fs.writeFileSync(staleApk1, 'OLD-DATA-1');
+      fs.writeFileSync(staleApk2, 'OLD-DATA-2');
+      fs.writeFileSync(currentApk, 'CURRENT-VERSION-DATA');
+      fs.writeFileSync(releaseApk, 'RELEASE-VERSION-DATA');
+
+      const checksums = computeAssetChecksums(tempDir, '0.1.3');
+      expect(checksums).toHaveLength(2);
+
+      const names = checksums.map((c: { fileName: string }) => c.fileName);
+      expect(names).toContain('LocalFlux-v0.1.3.apk');
+      expect(names).toContain('LocalFlux-release.apk');
+      expect(names).not.toContain('LocalFlux-v0.1.0.apk');
+      expect(names).not.toContain('LocalFlux-v0.1.2.apk');
+    });
+
+    it('supports single asset mode to exclude generic release APK', () => {
+      const currentApk = path.join(tempDir, 'LocalFlux-v0.1.3.apk');
+      const releaseApk = path.join(tempDir, 'LocalFlux-release.apk');
+
+      fs.writeFileSync(currentApk, 'CURRENT-VERSION-DATA');
+      fs.writeFileSync(releaseApk, 'RELEASE-VERSION-DATA');
+
+      const checksums = computeAssetChecksums(tempDir, '0.1.3', { single: true });
+      expect(checksums).toHaveLength(1);
+      expect(checksums[0].fileName).toBe('LocalFlux-v0.1.3.apk');
     });
 
     it('returns empty array if directory does not exist or has no APKs', () => {
