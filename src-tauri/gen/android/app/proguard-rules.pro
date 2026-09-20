@@ -1,21 +1,47 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# LocalFlux Production ProGuard & R8 Optimization Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve stack traces and line numbers for crash diagnostics
+-keepattributes SourceFile,LineNumberTable
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep native JNI methods across all packages
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve WebView JavaScript Interfaces for bridge communication
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Keep LocalFlux App Bridges and Activities
+-keep class com.localflux.app.** { *; }
+-keepclassmembers class com.localflux.app.** { *; }
+
+# Keep youtubedl-android, FFmpeg, and Common packages
+-keep class com.yausername.youtubedl_android.** { *; }
+-keepclassmembers class com.yausername.youtubedl_android.** { *; }
+
+-keep class com.yausername.ffmpeg.** { *; }
+-keepclassmembers class com.yausername.ffmpeg.** { *; }
+
+-keep class com.yausername.youtubedl_common.** { *; }
+-keepclassmembers class com.yausername.youtubedl_common.** { *; }
+
+# Keep Jackson ObjectMapper serialization / deserialization models for yt-dlp metadata
+-keep class com.yausername.youtubedl_android.mapper.** { *; }
+-keepclassmembers class com.yausername.youtubedl_android.mapper.** { *; }
+-keepclassmembers class * {
+    @com.fasterxml.jackson.annotation.* <fields>;
+    @com.fasterxml.jackson.annotation.* <methods>;
+}
+-dontwarn com.fasterxml.jackson.databind.**
+-dontwarn javax.xml.stream.**
+-dontwarn javax.xml.bind.**
+
+# Keep standard enum methods for Kotlin/Java enums (e.g. UpdateChannel, UpdateStatus)
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}

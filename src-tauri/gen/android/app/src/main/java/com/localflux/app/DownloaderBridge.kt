@@ -11,9 +11,11 @@ import android.webkit.WebView
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -23,24 +25,84 @@ class DownloaderBridge(
     private val context: Context,
     private val webView: WebView
 ) {
+    companion object {
+        @Volatile
+        var isReady: Boolean = false
+            private set
+
+        @Volatile
+        var isInitializing: Boolean = false
+            private set
+
+        @Volatile
+        var initError: String? = null
+            private set
+
+        val initDeferred = CompletableDeferred<Boolean>()
+
+        fun markInitializing() {
+            isInitializing = true
+            isReady = false
+            initError = null
+        }
+
+        fun markReady() {
+            isReady = true
+            isInitializing = false
+            initError = null
+            if (!initDeferred.isCompleted) {
+                initDeferred.complete(true)
+            }
+        }
+
+        fun markFailed(error: String) {
+            isReady = false
+            isInitializing = false
+            initError = error
+            if (!initDeferred.isCompleted) {
+                initDeferred.complete(false)
+            }
+        }
+    }
+
     private val scope = CoroutineScope(Dispatchers.Main)
     private val activeJobIds = mutableSetOf<String>()
 
     @JavascriptInterface
     fun checkEngineStatus(): String {
         return try {
-            val version = YoutubeDL.getInstance().version(context) ?: "Unknown"
             val json = JSONObject()
+            if (!isReady && isInitializing) {
+                json.put("initialized", false)
+                json.put("initializing", true)
+                json.put("version", "Initializing...")
+                json.put("ytdlp_available", true)
+                json.put("ffmpeg_available", true)
+                json.put("platform", "Android (Bundled youtubedl-android)")
+                return json.toString()
+            }
+            if (initError != null) {
+                json.put("initialized", false)
+                json.put("initializing", false)
+                json.put("error", initError)
+                json.put("ytdlp_available", false)
+                json.put("ffmpeg_available", false)
+                json.put("platform", "Android (Bundled youtubedl-android)")
+                return json.toString()
+            }
+            val version = YoutubeDL.getInstance().version(context) ?: "Bundled"
             json.put("initialized", true)
+            json.put("initializing", false)
             json.put("version", version)
             json.put("ytdlp_available", true)
             json.put("ffmpeg_available", true)
             json.put("platform", "Android (Bundled youtubedl-android)")
             json.toString()
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             val json = JSONObject()
             json.put("initialized", false)
-            json.put("error", e.message ?: "Failed to inspect engine")
+            json.put("initializing", false)
+            json.put("error", t.message ?: "Failed to inspect engine")
             json.put("ytdlp_available", false)
             json.put("ffmpeg_available", false)
             json.toString()
@@ -50,6 +112,12 @@ class DownloaderBridge(
     @JavascriptInterface
     fun updateEngine(): String {
         return try {
+            if (!isReady) {
+                val json = JSONObject()
+                json.put("success", false)
+                json.put("error", initError ?: "Engine is still initializing. Please wait.")
+                return json.toString()
+            }
             val status = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE)
             val newVer = YoutubeDL.getInstance().version(context) ?: "Updated"
             val json = JSONObject()
@@ -57,10 +125,10 @@ class DownloaderBridge(
             json.put("status", status?.name ?: "DONE")
             json.put("version", newVer)
             json.toString()
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             val json = JSONObject()
             json.put("success", false)
-            json.put("error", e.message ?: "Engine update failed")
+            json.put("error", t.message ?: "Engine update failed")
             json.toString()
         }
     }
@@ -78,6 +146,20 @@ class DownloaderBridge(
         scope.launch(Dispatchers.IO) {
             var finalOutputPath = ""
             try {
+                // If engine is still initializing in background, await readiness (up to 25s)
+                if (!isReady && isInitializing) {
+                    emitEventToFrontend(jobId, "downloading", 2f, "Initializing engine...", "--:--", 0, 0, null)
+                    withTimeoutOrNull(25_000L) {
+                        initDeferred.await()
+                    }
+                }
+
+                if (!isReady) {
+                    val errMsg = initError ?: "Media engine initialization failed or timed out. Please check storage and restart."
+                    emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, errMsg)
+                    return@launch
+                }
+
                 // Temporary working dir for atomicity
                 val cacheDir = File(context.cacheDir, "localflux_scratch_$jobId")
                 if (!cacheDir.exists()) cacheDir.mkdirs()
@@ -189,19 +271,19 @@ class DownloaderBridge(
                     emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", destFile.length(), destFile.length(), finalOutputPath)
                 }
 
-            } catch (e: Exception) {
-                val isCancelled = !activeJobIds.contains(jobId) || e.message?.contains("destroy", ignoreCase = true) == true
+            } catch (t: Throwable) {
+                val isCancelled = !activeJobIds.contains(jobId) || t.message?.contains("destroy", ignoreCase = true) == true
                 if (isCancelled) {
                     emitEventToFrontend(jobId, "cancelled", 0f, "Cancelled", "0s", 0, 0, null, "Cancelled by user")
                 } else {
-                    emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, e.message ?: "Download failed")
+                    emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, t.message ?: "Download failed")
                 }
             } finally {
                 activeJobIds.remove(jobId)
                 stopForegroundService()
                 try {
                     File(context.cacheDir, "localflux_scratch_$jobId").deleteRecursively()
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
         }
 
@@ -218,7 +300,7 @@ class DownloaderBridge(
             YoutubeDL.getInstance().destroyProcessById(jobId)
             stopForegroundService()
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }

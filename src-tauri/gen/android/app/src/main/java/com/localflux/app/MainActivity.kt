@@ -30,22 +30,35 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     try {
       startService(Intent(this, MediaCleanupSentinelService::class.java))
-    } catch (e: Exception) {
-      e.printStackTrace()
+    } catch (e: Throwable) {
+      android.util.Log.w("LocalFlux", "Failed to start MediaCleanupSentinelService", e)
     }
 
-    try {
-      com.yausername.youtubedl_android.YoutubeDL.getInstance().init(this)
-      com.yausername.ffmpeg.FFmpeg.getInstance().init(this)
+    // Asynchronous non-blocking engine extraction & initialization on Dispatchers.IO
+    DownloaderBridge.markInitializing()
+    val appContext = applicationContext
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+      try {
+        android.util.Log.i("LocalFlux", "Starting background engine initialization (yt-dlp & FFmpeg)...")
+        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(appContext)
+        com.yausername.ffmpeg.FFmpeg.getInstance().init(appContext)
+        DownloaderBridge.markReady()
+        android.util.Log.i("LocalFlux", "Engine initialization completed successfully.")
 
-      // Background engine update check
-      kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        // Background yt-dlp update check only after successful init
         try {
-          com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(this@MainActivity, com.yausername.youtubedl_android.YoutubeDL.UpdateChannel._STABLE)
-        } catch (_: Exception) {}
+          com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(
+            appContext,
+            com.yausername.youtubedl_android.YoutubeDL.UpdateChannel._STABLE
+          )
+        } catch (updateEx: Throwable) {
+          android.util.Log.w("LocalFlux", "Background yt-dlp update check skipped or failed", updateEx)
+        }
+      } catch (t: Throwable) {
+        val errMsg = t.message ?: t.toString()
+        android.util.Log.e("LocalFlux", "Failed to initialize YoutubeDL / FFmpeg engine: $errMsg", t)
+        DownloaderBridge.markFailed(errMsg)
       }
-    } catch (e: Exception) {
-      android.util.Log.e("LocalFlux", "Failed to initialize YoutubeDL / FFmpeg engine", e)
     }
   }
 
@@ -59,8 +72,8 @@ class MainActivity : TauriActivity() {
       val dlBridge = DownloaderBridge(this, webView)
       downloaderBridge = dlBridge
       webView.addJavascriptInterface(dlBridge, "DownloaderBridge")
-    } catch (e: Exception) {
-      e.printStackTrace()
+    } catch (t: Throwable) {
+      android.util.Log.e("LocalFlux", "Failed to register JavaScript interfaces", t)
     }
   }
 

@@ -56,11 +56,12 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
-      DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, SD card SAF streaming, container header validation, foreground notifications
+      MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher
+      DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, state & initDeferred synchronization, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service displaying active download progress notification in status bar
       SafBridge.kt                    # SAF directory picker, storage presets, S3 strip rule, and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
+    app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
 
 scripts/
   dev-backend.ts        # Vite Node.js dev middleware (real media resolution, yt-dlp execution, playable fixtures, SSE events)
