@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { safeInvoke, isTauriAvailable } from "../utils/ipc";
-import { AppSettings, DirectoryPreset, DEFAULT_DIRECTORY_PRESETS, SystemInfo } from "../types";
+import { AppSettings, DirectoryPreset, DEFAULT_DIRECTORY_PRESETS, SystemInfo, StorageStatus } from "../types";
 
 export function formatStoragePathForDisplay(raw: string): string {
   if (!raw) return "Default Downloads";
@@ -28,12 +28,15 @@ interface SettingsStore {
   presets: DirectoryPreset[];
   activePresetId: string | null;
   displayPath: string;
+  storageStatus: StorageStatus | null;
+  storageCheckLoading: boolean;
   loading: boolean;
   fetchSettings: () => Promise<void>;
   fetchPresets: () => Promise<void>;
   updateSettings: (newSettings: AppSettings) => Promise<void>;
   setDownloadDirectory: (path: string, presetId?: string | null, customDisplay?: string | null) => Promise<void>;
   pickDirectory: () => Promise<string | null>;
+  verifyStorageLocation: (targetPath?: string) => Promise<StorageStatus | null>;
   fetchSystemInfo: () => Promise<void>;
 }
 
@@ -47,6 +50,8 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   presets: DEFAULT_DIRECTORY_PRESETS,
   activePresetId: "downloads",
   displayPath: "Default Downloads",
+  storageStatus: null,
+  storageCheckLoading: false,
   loading: false,
 
   fetchSettings: async () => {
@@ -59,6 +64,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         activePresetId: matched ? matched.id : null,
         displayPath: matched ? matched.label : formatStoragePathForDisplay(currentDir),
       });
+      if (currentDir) {
+        await get().verifyStorageLocation(currentDir);
+      }
     } catch (e) {
       console.warn("Failed to fetch settings:", e);
     }
@@ -105,6 +113,43 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const display = customDisplay || (matched ? get().presets.find(p => p.id === matched)?.label : null) || formatStoragePathForDisplay(path);
 
     set({ activePresetId: matched, displayPath: display });
+
+    // Live backend connection verification
+    await get().verifyStorageLocation(path);
+  },
+
+  verifyStorageLocation: async (targetPath?: string): Promise<StorageStatus | null> => {
+    const path = targetPath !== undefined ? targetPath : get().settings.download_directory;
+    if (!path) {
+      const emptyStatus: StorageStatus = {
+        accessible: false,
+        writable: false,
+        path: "",
+        display_name: "Default Downloads",
+        is_saf: false,
+        error: "No storage directory selected",
+      };
+      set({ storageStatus: emptyStatus, storageCheckLoading: false });
+      return emptyStatus;
+    }
+
+    set({ storageCheckLoading: true });
+    try {
+      const status = await safeInvoke<StorageStatus>("verify_storage_location", { path });
+      set({ storageStatus: status, storageCheckLoading: false });
+      return status;
+    } catch (err: any) {
+      const errStatus: StorageStatus = {
+        accessible: false,
+        writable: false,
+        path,
+        display_name: formatStoragePathForDisplay(path),
+        is_saf: path.startsWith("content://"),
+        error: err?.message || "Storage verification failed",
+      };
+      set({ storageStatus: errStatus, storageCheckLoading: false });
+      return errStatus;
+    }
   },
 
   pickDirectory: async (): Promise<string | null> => {
@@ -170,7 +215,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   updateSettings: async (newSettings: AppSettings) => {
-    await safeInvoke("save_settings", { settings: newSettings });
+    try {
+      await safeInvoke("save_settings", { settings: newSettings });
+    } catch (err) {
+      console.warn("Failed to persist settings to backend:", err);
+    }
     set({ settings: newSettings });
   },
 
