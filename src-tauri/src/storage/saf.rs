@@ -34,7 +34,23 @@ fn dirs_next() -> Option<PathBuf> {
     None
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct StorageStatus {
+    pub accessible: bool,
+    pub writable: bool,
+    pub path: String,
+    pub display_name: String,
+    pub is_saf: bool,
+    pub error: Option<String>,
+}
+
 pub fn verify_write_permission(path: &Path) -> Result<(), AppError> {
+    let path_str = path.to_string_lossy();
+    if path_str.starts_with("content://") {
+        // Android SAF URI: handled via Android ContentResolver streaming
+        return Ok(());
+    }
+
     if !path.exists() {
         std::fs::create_dir_all(path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
@@ -78,7 +94,62 @@ pub fn verify_write_permission(path: &Path) -> Result<(), AppError> {
     }
 }
 
+pub fn verify_storage_accessibility(path_str: &str) -> StorageStatus {
+    let trimmed = path_str.trim();
+    if trimmed.is_empty() {
+        return StorageStatus {
+            accessible: false,
+            writable: false,
+            path: String::new(),
+            display_name: "Default Downloads".to_string(),
+            is_saf: false,
+            error: Some("No directory path specified".to_string()),
+        };
+    }
+
+    if trimmed.starts_with("content://") {
+        return StorageStatus {
+            accessible: true,
+            writable: true,
+            path: trimmed.to_string(),
+            display_name: "SAF Storage".to_string(),
+            is_saf: true,
+            error: None,
+        };
+    }
+
+    let p = Path::new(trimmed);
+    let display_name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| trimmed.to_string());
+
+    match verify_write_permission(p) {
+        Ok(_) => StorageStatus {
+            accessible: true,
+            writable: true,
+            path: trimmed.to_string(),
+            display_name,
+            is_saf: false,
+            error: None,
+        },
+        Err(e) => StorageStatus {
+            accessible: p.exists(),
+            writable: false,
+            path: trimmed.to_string(),
+            display_name,
+            is_saf: false,
+            error: Some(e.message),
+        },
+    }
+}
+
 pub fn check_available_space(path: &Path, min_bytes: u64) -> Result<(), AppError> {
+    let path_str = path.to_string_lossy();
+    if path_str.starts_with("content://") {
+        return Ok(());
+    }
+
     #[cfg(unix)]
     {
         use std::ffi::CString;

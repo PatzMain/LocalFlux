@@ -70,6 +70,11 @@ pub async fn get_settings() -> Result<AppSettings, AppError> {
 }
 
 #[tauri::command]
+pub async fn verify_storage_location(path: String) -> Result<crate::storage::StorageStatus, AppError> {
+    Ok(crate::storage::verify_storage_accessibility(&path))
+}
+
+#[tauri::command]
 pub async fn save_settings(settings: AppSettings) -> Result<(), AppError> {
     verify_write_permission(Path::new(&settings.download_directory))?;
     crate::process::DownloadQueue::global().update_limit(settings.max_concurrent_downloads);
