@@ -4,6 +4,17 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-09-20
+
+### Fixed
+- **Zero Cold-Start Freeze (ANR Prevention)**: Migrated native engine extraction (`youtubedl-android` and FFmpeg) from the UI thread to background `Dispatchers.IO` with thread-safe queue synchronization. App UI opens instantly on device.
+- **R8 / Minification Crash Prevention**: Disabled R8 minification (`isMinifyEnabled = false`) and reinforced keep rules, preserving all JNI symbols, Jackson JSON models, and `@JavascriptInterface` bridge endpoints.
+- **Android 14+ Foreground Service Protection**: Configured `FOREGROUND_SERVICE_TYPE_DATA_SYNC` on `DownloadService` and wrapped service lifecycle in `Throwable` guards to eliminate `targetSdk 36` crashes.
+
+### Changed
+- **Catalyst-Mobile Build Architecture**: Integrated Gradle release signing directly into `build.gradle.kts`, added NDK LLD linker acceleration for Rust, enabled parallel Gradle daemon caching, and automated `dist-apk/` historical pruning.
+- **Version-Scoped Release Publishing**: Aligned release publisher to strictly target `LocalFlux-v<version>.apk` and `LocalFlux-release.apk`.
+
 ## [0.1.3] - 2026-09-20
 
 ### Fixed
