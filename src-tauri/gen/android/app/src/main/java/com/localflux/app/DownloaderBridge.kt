@@ -69,6 +69,17 @@ class DownloaderBridge(
     private val activeJobIds = mutableSetOf<String>()
 
     @JavascriptInterface
+    fun getActiveJobIds(): String {
+        return synchronized(activeJobIds) {
+            val arr = org.json.JSONArray()
+            for (id in activeJobIds) {
+                arr.put(id)
+            }
+            arr.toString()
+        }
+    }
+
+    @JavascriptInterface
     fun checkEngineStatus(): String {
         return try {
             val json = JSONObject()
@@ -141,7 +152,9 @@ class DownloaderBridge(
         outputDirStr: String?,
         jobId: String
     ): String {
-        activeJobIds.add(jobId)
+        synchronized(activeJobIds) {
+            activeJobIds.add(jobId)
+        }
 
         scope.launch(Dispatchers.IO) {
             var finalOutputPath = ""
@@ -279,7 +292,9 @@ class DownloaderBridge(
                     emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, t.message ?: "Download failed")
                 }
             } finally {
-                activeJobIds.remove(jobId)
+                synchronized(activeJobIds) {
+                    activeJobIds.remove(jobId)
+                }
                 stopForegroundService()
                 try {
                     File(context.cacheDir, "localflux_scratch_$jobId").deleteRecursively()
@@ -295,7 +310,9 @@ class DownloaderBridge(
 
     @JavascriptInterface
     fun cancelDownload(jobId: String): Boolean {
-        activeJobIds.remove(jobId)
+        synchronized(activeJobIds) {
+            activeJobIds.remove(jobId)
+        }
         return try {
             YoutubeDL.getInstance().destroyProcessById(jobId)
             stopForegroundService()
@@ -403,10 +420,21 @@ class DownloaderBridge(
         payload.put("total_bytes", total)
         if (outputPath != null) payload.put("output_path", outputPath)
         if (error != null) payload.put("error", error)
+        if (status.equals("completed", ignoreCase = true)) {
+            val isoDate = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+            payload.put("completed_at", isoDate)
+        }
 
         scope.launch(Dispatchers.Main) {
-            val js = "if (window.__onAndroidDownloadUpdate) { window.__onAndroidDownloadUpdate(${payload.toString()}); }"
-            webView.evaluateJavascript(js, null)
+            try {
+                val jsonStr = payload.toString()
+                val js = "try { if (window.__onAndroidDownloadUpdate) { window.__onAndroidDownloadUpdate($jsonStr); } } catch(e) { console.error('[DownloaderBridge] update error', e); }"
+                webView.evaluateJavascript(js, null)
+            } catch (t: Throwable) {
+                android.util.Log.e("LocalFlux", "Failed to evaluate Javascript download update", t)
+            }
         }
     }
 }

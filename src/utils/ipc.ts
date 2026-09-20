@@ -77,30 +77,14 @@ function initDevSse() {
 /**
  * Safe event listener supporting both native Tauri event listeners and browser dev mock events.
  */
-export async function safeListen<T>(
-  event: string,
-  callback: (event: { payload: T }) => void
-): Promise<() => void> {
-  if (isTauriAvailable()) {
-    try {
-      const { listen } = await import("@tauri-apps/api/event");
-      return await listen<T>(event, callback);
-    } catch (e) {
-      console.warn(`[IPC] Tauri listen failed for '${event}', falling back to browser event listener:`, e);
-    }
-  }
+// Direct callback listeners for Android native updates
+type AndroidDownloadListener = (payload: any) => void;
+const androidDownloadListeners = new Set<AndroidDownloadListener>();
 
-  initDevSse();
-
-  const handler = (e: Event) => {
-    const ce = e as CustomEvent<T>;
-    callback({ payload: ce.detail });
-  };
-
-  const eventName = `mock-event-${event}`;
-  window.addEventListener(eventName, handler);
+export function registerAndroidDownloadListener(listener: AndroidDownloadListener): () => void {
+  androidDownloadListeners.add(listener);
   return () => {
-    window.removeEventListener(eventName, handler);
+    androidDownloadListeners.delete(listener);
   };
 }
 
@@ -113,9 +97,69 @@ export function isAndroidDownloaderAvailable(): boolean {
 }
 
 // Global hook to dispatch Android native progress updates into LocalFlux event bus
-if (typeof window !== "undefined") {
-  (window as any).__onAndroidDownloadUpdate = (payload: any) => {
-    emitMockEvent("download-update", payload);
+export function setupAndroidBridgeHook() {
+  if (typeof window !== "undefined") {
+    (window as any).__onAndroidDownloadUpdate = (payload: any) => {
+      // 1. Direct synchronous callback dispatch to registered listeners
+      androidDownloadListeners.forEach((listener) => {
+        try {
+          listener(payload);
+        } catch (err) {
+          console.error("[IPC] Error in androidDownloadListener:", err);
+        }
+      });
+
+      // 2. Dispatch DOM custom event
+      emitMockEvent("download-update", payload);
+    };
+  }
+}
+
+setupAndroidBridgeHook();
+
+/**
+ * Safe event listener supporting native Tauri events, Android bridge updates, and browser mock events.
+ */
+export async function safeListen<T>(
+  event: string,
+  callback: (event: { payload: T }) => void
+): Promise<() => void> {
+  const unlisteners: (() => void)[] = [];
+
+  // 1. Window DOM custom event (covers Android __onAndroidDownloadUpdate, dev mock, and SSE)
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    const handler = (e: Event) => {
+      const ce = e as CustomEvent<T>;
+      callback({ payload: ce.detail });
+    };
+    const eventName = `mock-event-${event}`;
+    window.addEventListener(eventName, handler);
+    unlisteners.push(() => {
+      window.removeEventListener(eventName, handler);
+    });
+  }
+
+  // 2. Native Tauri event bus (Rust app.emit)
+  if (isTauriAvailable()) {
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      const unlistenTauri = await listen<T>(event, callback);
+      unlisteners.push(unlistenTauri);
+    } catch (e) {
+      console.warn(`[IPC] Tauri listen failed for '${event}':`, e);
+    }
+  } else {
+    initDevSse();
+  }
+
+  return () => {
+    for (const unlisten of unlisteners) {
+      try {
+        unlisten();
+      } catch (err) {
+        console.warn("[IPC] Error during unlisten:", err);
+      }
+    }
   };
 }
 
@@ -197,6 +241,18 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           ffmpeg_available: data.ffmpeg_available ?? true,
         } as T;
       } catch {}
+    }
+
+    if (cmd === "get_active_job_ids") {
+      try {
+        if (typeof bridge.getActiveJobIds === "function") {
+          const raw = bridge.getActiveJobIds();
+          return JSON.parse(raw) as T;
+        }
+      } catch (e) {
+        console.error("[IPC] Android DownloaderBridge getActiveJobIds failed:", e);
+      }
+      return [] as T;
     }
   }
 

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { safeInvoke, safeListen } from "../utils/ipc";
+import { isAndroidDownloaderAvailable, safeInvoke, safeListen } from "../utils/ipc";
 import { DownloadJob, DownloadRequest } from "../types";
 
 const STORAGE_KEY = "localflux_download_store";
@@ -65,9 +65,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   init: async () => {
     if (get().initialized) return;
 
-    // Load any fresh state from storage or backend
-    await get().fetchJobs();
-
     try {
       await safeListen<Partial<DownloadJob>>("download-update", (event) => {
         const updated = event.payload;
@@ -82,6 +79,13 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
           const mergedJob: DownloadJob = existingJob
             ? { ...existingJob, ...updated }
             : (updated as DownloadJob);
+
+          if (mergedJob.status === "completed") {
+            mergedJob.progress = 100;
+            if (!mergedJob.completed_at) {
+              mergedJob.completed_at = new Date().toISOString();
+            }
+          }
 
           const isActive =
             mergedJob.status === "queued" ||
@@ -126,14 +130,20 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     } catch (e) {
       console.warn("download-update event listener registration warning:", e);
     }
+
+    // Load any fresh state from storage or backend AFTER listener registration
+    await get().fetchJobs();
   },
 
   fetchJobs: async () => {
     set({ loading: true });
     try {
-      const [backendActive, backendAll] = await Promise.all([
+      const [backendActive, backendAll, androidActiveIds] = await Promise.all([
         safeInvoke<DownloadJob[]>("get_active_jobs").catch(() => []),
         safeInvoke<DownloadJob[]>("get_history").catch(() => []),
+        isAndroidDownloaderAvailable()
+          ? safeInvoke<string[]>("get_active_job_ids").catch(() => [])
+          : Promise.resolve(null),
       ]);
 
       set((state) => {
@@ -146,8 +156,38 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         state.history.forEach((j) => historyMap.set(j.id, j));
         backendAll.forEach((j) => historyMap.set(j.id, { ...(historyMap.get(j.id) || {}), ...j }));
 
-        const mergedActive = Array.from(activeMap.values());
-        const mergedHistory = Array.from(historyMap.values());
+        let mergedActive = Array.from(activeMap.values());
+        let mergedHistory = Array.from(historyMap.values());
+
+        // Reconcile orphaned Android jobs:
+        if (androidActiveIds !== null && Array.isArray(androidActiveIds)) {
+          const activeSet = new Set(androidActiveIds);
+          const now = Date.now();
+          const nextActive: DownloadJob[] = [];
+
+          for (const job of mergedActive) {
+            const ageMs = now - new Date(job.created_at || 0).getTime();
+            // If the job is in active queue, but Android bridge confirms it is not currently downloading,
+            // and it was created >10 seconds ago (allowing bridge startup time):
+            if (!activeSet.has(job.id) && ageMs > 10_000) {
+              const reconciled: DownloadJob = {
+                ...job,
+                status: "failed",
+                error: job.error || "Download was interrupted or ended unexpectedly",
+                completed_at: job.completed_at || new Date().toISOString(),
+              };
+              const hIdx = mergedHistory.findIndex((h) => h.id === job.id);
+              if (hIdx >= 0) {
+                mergedHistory[hIdx] = { ...mergedHistory[hIdx], ...reconciled };
+              } else {
+                mergedHistory.unshift(reconciled);
+              }
+            } else {
+              nextActive.push(job);
+            }
+          }
+          mergedActive = nextActive;
+        }
 
         persistJobs(mergedActive, mergedHistory);
 

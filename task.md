@@ -77,4 +77,10 @@
   - [x] 9.5 Synchronize transparent `mipmap-*` icons into Android resources <!-- id: 9.5 -->
   - [x] 9.6 Verify build integrity and Vitest test suite (118 passing) <!-- id: 9.6 -->
 
-
+- [x] 10. Android Native Download Progress & History Synchronization Fix <!-- id: 10 -->
+  - [x] 10.1 Refactor `safeListen` & add direct Android download listener in `src/utils/ipc.ts` <!-- id: 10.1 -->
+  - [x] 10.2 Add `getActiveJobIds` and harden `emitEventToFrontend` in `DownloaderBridge.kt` <!-- id: 10.2 -->
+  - [x] 10.3 Update `downloadStore.ts` to reconcile active jobs and guarantee clean completion/history transitions <!-- id: 10.3 -->
+  - [x] 10.4 Add unit tests in `src/tests/unit/android_event_delivery.test.ts` <!-- id: 10.4 -->
+  - [x] 10.5 Verify test suite, typecheck, and build <!-- id: 10.5 -->
+  - [x] 10.6 Stage and commit logical step <!-- id: 10.6 -->
