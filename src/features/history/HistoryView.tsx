@@ -1,94 +1,173 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   FileAudio,
   FileVideo,
+  FolderCheck,
   History,
   RotateCw,
   Trash2,
 } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { YouTubeIcon, SpotifyIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { formatDate } from "../../utils/formatters";
 import { useDownloadStore } from "../../stores/downloadStore";
 
 export const HistoryView: React.FC = () => {
   const { history, clearHistory, retryDownload, fetchJobs } = useDownloadStore();
+  const [filterType, setFilterType] = useState<"all" | "audio" | "video">("all");
 
   useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
 
   const completed = history.filter(
-    (j) => j.status === "completed" || j.status === "failed" || j.status === "cancelled"
+    (j) =>
+      j.status === "completed" ||
+      j.status === "failed" ||
+      j.status === "cancelled"
   );
 
+  const filtered = completed.filter((job) => {
+    if (filterType === "audio") return job.requested_format === "mp3";
+    if (filterType === "video") return job.requested_format === "mp4";
+    return true;
+  });
+
+  const renderProviderIcon = (provider?: string) => {
+    if (!provider) return <DirectMediaIcon className="size-3 text-sky-400" />;
+    const lower = provider.toLowerCase();
+    if (lower.includes("youtube")) return <YouTubeIcon className="size-3.5 text-red-500 shrink-0" />;
+    if (lower.includes("spotify")) return <SpotifyIcon className="size-3.5 text-emerald-500 shrink-0" />;
+    return <DirectMediaIcon className="size-3 text-sky-400 shrink-0" />;
+  };
+
   return (
-    <div className="p-4 max-w-md mx-auto space-y-4 pb-24">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Download History ({completed.length})
-        </h2>
-        {completed.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => clearHistory()}
-            className="text-xs text-slate-400 hover:text-rose-400 gap-1 h-7"
-          >
-            <Trash2 className="w-3 h-3" />
-            Clear All
-          </Button>
-        )}
+    <div className="space-y-6 pb-28 md:pb-12 pt-2 animate-fadeIn">
+      {/* Top Header & Filter Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Download History
+          </h2>
+          <span className="text-[11px] font-mono text-slate-400 bg-white/[0.06] border border-white/10 px-2 py-0.5 rounded-full tabular-nums">
+            {completed.length}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Filter Pills */}
+          <div className="flex items-center bg-slate-900/90 border border-white/10 rounded-xl p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setFilterType("all")}
+              className={`px-2.5 py-1 rounded-lg transition-all font-medium ${
+                filterType === "all"
+                  ? "bg-sky-500/20 text-sky-300 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterType("audio")}
+              className={`px-2.5 py-1 rounded-lg transition-all font-medium ${
+                filterType === "audio"
+                  ? "bg-sky-500/20 text-sky-300 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Audio
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterType("video")}
+              className={`px-2.5 py-1 rounded-lg transition-all font-medium ${
+                filterType === "video"
+                  ? "bg-sky-500/20 text-sky-300 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Video
+            </button>
+          </div>
+
+          {completed.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => clearHistory()}
+              className="text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 gap-1.5 min-h-[36px]"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Clear</span>
+            </Button>
+          )}
+        </div>
       </div>
 
-      {completed.length === 0 ? (
-        <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-10 flex flex-col items-center justify-center text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center text-slate-500">
-            <History className="w-6 h-6" />
+      {filtered.length === 0 ? (
+        <div className="bg-slate-900/40 border border-white/[0.08] rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4 backdrop-blur-xl">
+          <div className="size-14 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-500 shadow-inner">
+            <History className="size-7 text-slate-400" />
           </div>
-          <div>
-            <p className="text-sm font-semibold text-slate-300">
-              No download history
+          <div className="space-y-1">
+            <p className="text-base font-bold text-slate-200">
+              {completed.length === 0
+                ? "No media history yet"
+                : "No matching items"}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Completed and past downloads will appear here
+            <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
+              {completed.length === 0
+                ? "Files downloaded and converted on this device will be archived here."
+                : "Try changing your filter settings to view your library items."}
             </p>
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {completed.map((job) => (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filtered.map((job) => (
             <div
               key={job.id}
-              className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-2.5 shadow-sm"
+              className="bg-slate-900/80 border border-white/10 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-xl backdrop-blur-xl flex flex-col justify-between"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   {job.thumbnail ? (
                     <img
                       src={job.thumbnail}
                       alt={job.title}
-                      className="w-12 h-12 object-cover rounded-xl border border-slate-800 flex-shrink-0 bg-slate-950"
+                      className="size-14 object-cover rounded-2xl border border-white/10 shrink-0 bg-slate-950"
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-xl bg-slate-800/80 border border-slate-700/50 flex items-center justify-center flex-shrink-0">
+                    <div className="size-14 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
                       {job.requested_format === "mp3" ? (
-                        <FileAudio className="w-6 h-6 text-blue-400" />
+                        <FileAudio className="size-6 text-sky-400" />
                       ) : (
-                        <FileVideo className="w-6 h-6 text-cyan-400" />
+                        <FileVideo className="size-6 text-blue-400" />
                       )}
                     </div>
                   )}
-                  <div className="min-w-0 space-y-0.5">
-                    <h3 className="text-sm font-bold text-white truncate" title={job.title}>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3
+                      className="text-sm font-bold text-white truncate"
+                      title={job.title}
+                    >
                       {job.title}
                     </h3>
-                    {job.author && (
-                      <p className="text-xs text-blue-300/80 font-medium truncate">
-                        {job.author}
-                      </p>
-                    )}
+                    <div className="flex items-center gap-2 text-xs">
+                      {job.author && (
+                        <span className="text-sky-300/90 font-medium truncate">
+                          {job.author}
+                        </span>
+                      )}
+                      <span className="flex items-center gap-1 text-[10px] uppercase font-mono text-slate-400 bg-white/[0.06] px-1.5 py-0.2 rounded border border-white/10 shrink-0">
+                        {renderProviderIcon(job.provider)}
+                        {job.requested_format}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -100,43 +179,53 @@ export const HistoryView: React.FC = () => {
                       ? "warning"
                       : "danger"
                   }
-                  className="capitalize flex-shrink-0 text-[10px]"
+                  className="capitalize shrink-0 text-[10px] font-semibold py-0.5 px-2"
                 >
                   {job.status}
                 </Badge>
               </div>
 
+              {/* Saved File Location Pill */}
               {job.output_path && (
-                <p className="text-[11px] text-slate-400 font-mono truncate bg-slate-950/60 p-2 rounded-lg border border-slate-800/60">
-                  {job.output_path}
-                </p>
+                <div className="flex items-center gap-2 text-[11px] text-slate-300 font-mono bg-slate-950/80 px-3 py-2 rounded-xl border border-white/[0.08] shadow-inner">
+                  <FolderCheck className="size-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">{job.output_path}</span>
+                </div>
               )}
 
+              {/* Error Notice */}
               {job.error && (
-                <div className="flex items-center gap-1.5 text-xs text-rose-400 bg-rose-950/30 p-2 rounded-lg">
-                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                <div className="flex items-center gap-2 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">
+                  <AlertCircle className="size-4 shrink-0 text-rose-400" />
                   <span className="truncate">{job.error}</span>
                 </div>
               )}
 
-              <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                <span>{formatDate(job.created_at)}</span>
-                <div className="flex items-center gap-3">
+              {/* Footer Timestamp & Actions */}
+              <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-white/[0.08]">
+                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                  {formatDate(job.created_at)}
+                </span>
+                <div className="flex items-center gap-2">
                   {(job.status === "failed" || job.status === "cancelled") && (
-                    <button
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => retryDownload(job.id)}
-                      className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 font-medium transition"
+                      className="text-sky-400 hover:text-sky-300 border-sky-500/30 gap-1.5 min-h-[34px] px-2.5"
                     >
-                      <RotateCw className="w-3 h-3" />
-                      Retry
-                    </button>
+                      <RotateCw className="size-3 text-sky-400" />
+                      <span>Retry</span>
+                    </Button>
                   )}
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => clearHistory(job.id)}
-                    className="text-slate-500 hover:text-rose-400 transition"
+                    className="text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 min-h-[34px] px-2.5"
                   >
                     Remove
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -146,4 +235,3 @@ export const HistoryView: React.FC = () => {
     </div>
   );
 };
-

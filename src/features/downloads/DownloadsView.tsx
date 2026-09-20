@@ -2,18 +2,26 @@ import React, { useEffect } from "react";
 import {
   AlertCircle,
   ArrowDownToLine,
+  Clock,
   FileAudio,
   FileVideo,
+  Zap,
   XCircle,
 } from "lucide-react";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { YouTubeIcon, SpotifyIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { useDownloadStore } from "../../stores/downloadStore";
-
 import { formatBytes } from "../../utils/formatters";
 
-export const DownloadsView: React.FC = () => {
+export interface DownloadsViewProps {
+  onNavigateConverter?: () => void;
+}
+
+export const DownloadsView: React.FC<DownloadsViewProps> = ({
+  onNavigateConverter,
+}) => {
   const { activeJobs, cancelDownload, fetchJobs } = useDownloadStore();
 
   useEffect(() => {
@@ -23,127 +31,176 @@ export const DownloadsView: React.FC = () => {
   const getStatusLabel = (status: string) => {
     switch (status) {
       case "queued":
-        return "Queued in download manager...";
+        return "Queued in download pipeline...";
       case "resolving":
-        return "Resolving media metadata...";
+        return "Resolving media streams...";
       case "converting":
-        return "Merging streams / Converting...";
+        return "Merging & transcoding container...";
       case "downloading":
       default:
-        return "Downloading...";
+        return "Downloading payload...";
     }
   };
 
+  const getStatusBadgeVariant = (status: string) => {
+    switch (status) {
+      case "converting":
+        return "warning";
+      case "queued":
+        return "secondary";
+      case "resolving":
+        return "cyan";
+      default:
+        return "primary";
+    }
+  };
+
+  const renderProviderIcon = (provider?: string) => {
+    if (!provider) return <DirectMediaIcon className="size-3 text-sky-400" />;
+    const lower = provider.toLowerCase();
+    if (lower.includes("youtube")) return <YouTubeIcon className="size-3.5 text-red-500 shrink-0" />;
+    if (lower.includes("spotify")) return <SpotifyIcon className="size-3.5 text-emerald-500 shrink-0" />;
+    return <DirectMediaIcon className="size-3 text-sky-400 shrink-0" />;
+  };
 
   return (
-    <div className="p-4 max-w-md mx-auto space-y-4 pb-24">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6 pb-28 md:pb-12 pt-2 animate-fadeIn">
+      <div className="flex items-center justify-between gap-2 px-1">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
           Active Downloads ({activeJobs.length})
         </h2>
+        {activeJobs.length > 0 && (
+          <span className="text-[11px] font-mono text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-full tabular-nums">
+            {activeJobs.length} active
+          </span>
+        )}
       </div>
 
       {activeJobs.length === 0 ? (
-        <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-10 flex flex-col items-center justify-center text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center text-slate-500">
-            <ArrowDownToLine className="w-6 h-6" />
+        <div className="bg-slate-900/40 border border-white/[0.08] rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4 backdrop-blur-xl">
+          <div className="size-14 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-500 shadow-inner">
+            <ArrowDownToLine className="size-7 text-slate-400" />
           </div>
-          <div>
-            <p className="text-sm font-semibold text-slate-300">
-              No active downloads
+          <div className="space-y-1">
+            <p className="text-base font-bold text-slate-200">
+              Queue is completely clear
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Paste a URL in Converter to start downloading
+            <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
+              No active downloads in progress. Paste a media link in the Converter tab to begin.
             </p>
           </div>
+          {onNavigateConverter && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onNavigateConverter}
+              className="gap-2 mt-2"
+            >
+              <Zap className="size-3.5 text-sky-400" />
+              <span>Go to Converter</span>
+            </Button>
+          )}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {activeJobs.map((job) => (
             <div
               key={job.id}
-              className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-md relative overflow-hidden"
+              className="bg-slate-900/80 border border-white/10 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl backdrop-blur-xl relative overflow-hidden flex flex-col justify-between"
             >
               {/* Header: Thumbnail, Title, Author & Format Badge */}
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   {job.thumbnail ? (
                     <img
                       src={job.thumbnail}
                       alt={job.title}
-                      className="w-12 h-12 object-cover rounded-xl border border-slate-800 flex-shrink-0 bg-slate-950"
+                      className="size-14 object-cover rounded-2xl border border-white/10 shrink-0 bg-slate-950"
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-xl bg-slate-800/80 border border-slate-700/50 flex items-center justify-center flex-shrink-0">
+                    <div className="size-14 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
                       {job.requested_format === "mp3" ? (
-                        <FileAudio className="w-6 h-6 text-blue-400" />
+                        <FileAudio className="size-6 text-sky-400" />
                       ) : (
-                        <FileVideo className="w-6 h-6 text-cyan-400" />
+                        <FileVideo className="size-6 text-blue-400" />
                       )}
                     </div>
                   )}
-                  <div className="min-w-0 space-y-0.5">
-                    <h3 className="text-sm font-bold text-white truncate" title={job.title}>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3
+                      className="text-sm font-bold text-white truncate"
+                      title={job.title}
+                    >
                       {job.title}
                     </h3>
-                    {job.author && (
-                      <p className="text-xs text-blue-300/80 font-medium truncate">
-                        {job.author}
-                      </p>
-                    )}
+                    <div className="flex items-center gap-2 text-xs">
+                      {job.author && (
+                        <span className="text-sky-300/90 font-medium truncate">
+                          {job.author}
+                        </span>
+                      )}
+                      <span className="flex items-center gap-1 text-[10px] uppercase font-mono text-slate-400 bg-white/[0.06] px-1.5 py-0.2 rounded border border-white/10 shrink-0">
+                        {renderProviderIcon(job.provider)}
+                        {job.requested_format}
+                      </span>
+                    </div>
                   </div>
                 </div>
+
                 <Badge
-                  variant={
-                    job.status === "converting" ? "warning" : "primary"
-                  }
-                  className="capitalize flex-shrink-0 text-[10px]"
+                  variant={getStatusBadgeVariant(job.status)}
+                  className="capitalize shrink-0 text-[10px] font-semibold py-0.5 px-2"
                 >
                   {job.status}
                 </Badge>
               </div>
 
-              {/* Progress Bar */}
-              <div className="space-y-1.5">
+              {/* Progress & Speed Telemetry */}
+              <div className="space-y-2">
                 <div className="flex justify-between text-xs text-slate-400 font-medium">
-                  <span>{getStatusLabel(job.status)}</span>
-                  <span className="text-blue-400 font-bold">
+                  <span className="truncate pr-2">{getStatusLabel(job.status)}</span>
+                  <span className="text-sky-400 font-mono font-bold tabular-nums shrink-0">
                     {job.progress.toFixed(1)}%
                   </span>
                 </div>
-                <ProgressBar progress={job.progress} />
+                <ProgressBar
+                  progress={job.progress}
+                  indeterminate={job.status === "resolving" || job.status === "converting"}
+                />
               </div>
 
-              {/* Meta: ETA • Speed • Size, Cancel */}
-              <div className="flex items-center justify-between pt-1 border-t border-slate-800/60 text-xs text-slate-400">
-                <div className="flex items-center gap-1.5 text-[11px]">
-                  {job.eta ? <span>ETA {job.eta}</span> : <span>ETA --:--</span>}
-                  <span>•</span>
-                  <span>{job.speed || "0 B/s"}</span>
+              {/* Monospace Metadata Footer */}
+              <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] text-xs text-slate-400">
+                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums min-w-0 truncate">
+                  <span className="flex items-center gap-1 text-slate-300">
+                    <Clock className="size-3 text-slate-500" />
+                    {job.eta ? job.eta : "--:--"}
+                  </span>
+                  <span className="text-slate-600">•</span>
+                  <span className="text-sky-400 font-semibold">{job.speed || "0 B/s"}</span>
                   {job.total_bytes > 0 && (
                     <>
-                      <span>•</span>
-                      <span>{formatBytes(job.total_bytes)}</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-slate-300">{formatBytes(job.total_bytes)}</span>
                     </>
                   )}
                 </div>
-
 
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => cancelDownload(job.id)}
-                  className="text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 h-7 px-2.5 gap-1"
+                  className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 min-h-[34px] px-2.5 gap-1 shrink-0"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
-                  Cancel
+                  <XCircle className="size-3.5" />
+                  <span>Cancel</span>
                 </Button>
               </div>
 
-              {/* Error warning if any */}
+              {/* Error Notice */}
               {job.error && (
-                <div className="flex items-center gap-1.5 text-xs text-rose-400 bg-rose-950/30 p-2 rounded-lg">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <div className="flex items-center gap-2 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">
+                  <AlertCircle className="size-4 shrink-0 text-rose-400" />
                   <span className="truncate">{job.error}</span>
                 </div>
               )}

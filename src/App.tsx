@@ -20,14 +20,20 @@ export function App() {
   }, [init, checkUpdates]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      <Header activeTab={activeTab} />
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-sky-500/30">
+      <Header
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        activeDownloadsCount={activeJobs.length}
+      />
 
-      <main className="flex-1 w-full max-w-md mx-auto">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         {activeTab === "converter" && (
           <ConverterView onDownloadStarted={() => setActiveTab("downloads")} />
         )}
-        {activeTab === "downloads" && <DownloadsView />}
+        {activeTab === "downloads" && (
+          <DownloadsView onNavigateConverter={() => setActiveTab("converter")} />
+        )}
         {activeTab === "history" && <HistoryView />}
         {activeTab === "settings" && <SettingsView />}
       </main>

@@ -10,6 +10,12 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 - Universal mobile media playback: Enforced H.264/AAC transcoding with ffmpeg `+faststart` (moov atom upfront) and container header validation for flawless playback in Android Gallery, Google Photos, and VLC.
 - Never embeds API keys, tokens, or credentials.
 
+## Frontend Design System & Adaptive UI
+- **Aesthetic**: Tactile Cyber-Minimalism with deep OLED obsidian (`#030712`), subtle frosted borders (`border-white/10`), restrained electric cyan accents (`#06b6d4`), and clean monospace typography (`font-mono tabular-nums`).
+- **Adaptive Layout**: Responsive grid supporting mobile phones (`<640px`) through desktops (`>1024px`). Mobile displays use an ergonomic thumb-zone bottom navigation dock (`Navigation.tsx`); desktops and tablets use inline top-bar navigation pills (`Header.tsx`).
+- **Tactile Micro-interactions**: Buttons feature haptic-like active scale (`active:scale-[0.98]`), accessible touch targets ($\ge 44\times 44$px), and iOS/Android zoom-prevention input font sizing (`text-base sm:text-sm`).
+- **Brand SVG Assets**: Official vector icons for YouTube, Spotify, and direct media sources in `BrandIcons.tsx`.
+
 ## Architecture & Codebase Structure
 ```text
 src/
@@ -29,8 +35,8 @@ src/
     spotify/            # Spotify adapter (metadata notice, DRM protected - no catalog ripping)
     direct/             # Direct audio/video URLs
   components/
-    ui/                 # Button, Badge, ProgressBar
-    layout/             # Header, Navigation
+    ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
+    layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)
   stores/
     downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
     settingsStore.ts    # Settings store with presets, custom path, SAF directory picker

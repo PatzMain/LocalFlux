@@ -94,3 +94,16 @@
   - [x] 11.6 Verify build, typecheck, and tests <!-- id: 11.6 -->
   - [x] 11.7 Update `context.md` and commit changes <!-- id: 11.7 -->
 
+- [x] 12. Full Frontend Redesign (Tactile Cyber-Minimalism & Adaptive Layout) <!-- id: 12 -->
+  - [x] 12.1 Create official brand vector SVG registry (`BrandIcons.tsx`) <!-- id: 12.1 -->
+  - [x] 12.2 Polish UI component kit (`Button.tsx`, `Badge.tsx`, `ProgressBar.tsx`) with tactile states <!-- id: 12.2 -->
+  - [x] 12.3 Redesign adaptive Header & responsive Navigation dock (`Header.tsx`, `Navigation.tsx`) <!-- id: 12.3 -->
+  - [x] 12.4 Redesign Instant Hero Converter screen (`ConverterView.tsx`) <!-- id: 12.4 -->
+  - [x] 12.5 Redesign Active Downloads Queue with rich telemetry cards (`DownloadsView.tsx`) <!-- id: 12.5 -->
+  - [x] 12.6 Redesign Media Library History screen (`HistoryView.tsx`) <!-- id: 12.6 -->
+  - [x] 12.7 Redesign grouped Settings screen (`SettingsView.tsx`) <!-- id: 12.7 -->
+  - [x] 12.8 Update root layout container and responsive breakpoints in `App.tsx` <!-- id: 12.8 -->
+  - [x] 12.9 Verify build, typecheck, unit test suite (121 passing), and visual responsiveness <!-- id: 12.9 -->
+  - [x] 12.10 Update `context.md` and commit changes in worktree <!-- id: 12.10 -->
+
+
