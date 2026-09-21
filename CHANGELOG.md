@@ -4,6 +4,19 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-09-21
+
+### Added
+- **Direct Non-yt-dlp Spotify MP3 Pipeline**: Decoupled Spotify conversion completely from `yt-dlp` and YouTube search queries. Uses native multi-engine audio stream tunneling (SpotSaver API) with direct `audio/mpeg` streaming.
+- **Native Android & Desktop Downloader**:
+  - **Android**: Direct streaming via `HttpURLConnection` in `DownloaderBridge.kt`, local FFmpeg ID3 metadata tagging, MP3 frame header validation, and seamless SAF file streaming.
+  - **Desktop**: Rust async download engine (`spotify_dl.rs`) via `reqwest` streaming, real-time progress events, and FFmpeg `-c copy` metadata tagging.
+
+### Fixed
+- **Produced Media File Not Found (0 Bytes)**: Resolved download failure caused by YouTube bot detection and failed `ytsearch1:` scraping for Spotify URLs.
+- **Spotify URI Support (Issue #1 & #2)**: Normalized `spotify:(track|album|playlist|episode):<id>` into canonical `open.spotify.com` URLs in `registry.ts` before URL parsing.
+- **Robust Metadata Resolution**: Multi-stage fallback chain (SpotSaver metadata API -> oEmbed -> Tauri IPC -> Client embed scraper) with explicit user-friendly error reporting.
+
 ## [0.2.0] - 2026-09-20
 
 ### Added
