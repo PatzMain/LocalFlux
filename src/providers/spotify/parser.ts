@@ -138,3 +138,66 @@ export function entityToMediaInfo(entity: any, originalUrl: string, parsedUrl: P
     is_collection: false,
   };
 }
+
+/**
+ * Converts SpotSaver API response into a LocalFlux MediaInfo object.
+ */
+export function spotSaverToMediaInfo(data: any, originalUrl: string, parsedUrl: ParsedSpotifyUrl): MediaInfo {
+  const isCollection = parsedUrl.type === "album" || parsedUrl.type === "playlist";
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const firstItem = items[0] || {};
+  const formats = [
+    { format_id: "best-mp3", ext: "mp3" },
+    { format_id: "high-mp3", ext: "mp3" },
+    { format_id: "medium-mp3", ext: "mp3" },
+  ];
+
+  if (isCollection && items.length > 0) {
+    const title = firstItem.album || (parsedUrl.type === "album" ? "Spotify Album" : "Spotify Playlist");
+    const author = firstItem.artist || "Spotify";
+    const thumbnail = firstItem.thumbnail;
+
+    const tracks: TrackItem[] = items.map((item: any, index: number) => ({
+      id: item.id || `track-${index + 1}`,
+      position: index + 1,
+      title: item.title || `Track ${index + 1}`,
+      artist: item.artist || author,
+      album: item.album || (parsedUrl.type === "album" ? title : undefined),
+      duration_ms: item.duration ? item.duration * 1000 : undefined,
+      thumbnail: item.thumbnail || thumbnail,
+      preview_url: item.previewUrl || undefined,
+      selected: true,
+    }));
+
+    const totalDurationSeconds = Math.round(
+      tracks.reduce((acc, tr) => acc + (tr.duration_ms ? tr.duration_ms / 1000 : 0), 0)
+    );
+
+    return {
+      url: originalUrl,
+      provider: "spotify",
+      title,
+      author,
+      thumbnail,
+      duration: totalDurationSeconds > 0 ? totalDurationSeconds : undefined,
+      formats,
+      description: `${parsedUrl.type === "album" ? "Album" : "Playlist"} • ${tracks.length} tracks`,
+      is_collection: true,
+      collection_type: parsedUrl.type === "album" ? "album" : "playlist",
+      tracks,
+    };
+  }
+
+  // Single track
+  return {
+    url: originalUrl,
+    provider: "spotify",
+    title: firstItem.title || `Spotify Track`,
+    author: firstItem.artist || "Spotify",
+    thumbnail: firstItem.thumbnail,
+    duration: firstItem.duration || undefined,
+    formats,
+    description: `Track • ${firstItem.artist || "Spotify"} - ${firstItem.title || "Track"}`,
+    is_collection: false,
+  };
+}

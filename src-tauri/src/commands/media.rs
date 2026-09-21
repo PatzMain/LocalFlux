@@ -35,7 +35,7 @@ pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {
 
             parse_youtube_json(&output.stdout, &normalized)
         }
-        "spotify" => spotify::resolve_spotify_metadata(&url),
+        "spotify" => spotify::resolve_spotify_metadata(&url).await,
         "direct" => direct::resolve_direct_metadata(&url),
         _ => Err(AppError::new(
             AppErrorCode::UnsupportedProvider,

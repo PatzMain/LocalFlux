@@ -1,5 +1,6 @@
 pub mod direct;
 pub mod spotify;
+pub mod spotify_dl;
 pub mod youtube;
 
 use crate::errors::{AppError, AppErrorCode};
@@ -17,7 +18,7 @@ pub fn detect_provider(url: &str) -> &'static str {
     }
 }
 
-pub fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError> {
+pub async fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError> {
     let provider = detect_provider(url);
     match provider {
         "youtube" => {
@@ -34,7 +35,7 @@ pub fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError> {
                 ..Default::default()
             })
         }
-        "spotify" => spotify::resolve_spotify_metadata(url),
+        "spotify" => spotify::resolve_spotify_metadata(url).await,
         "direct" => direct::resolve_direct_metadata(url),
         _ => Err(AppError::new(
             AppErrorCode::UnsupportedProvider,

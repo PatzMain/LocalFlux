@@ -32,7 +32,7 @@ src/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
     registry.ts         # ProviderRegistry (youtube, spotify, direct)
     youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
-    spotify/            # Spotify adapter (zero-key public embed scraper, single track/album/playlist resolution, ytsearch1 query builder, ID3 metadata tags & MP3 audio-only enforcement)
+    spotify/            # Spotify adapter (spotify: URI normalizer, SpotSaver API metadata resolver, oEmbed fallback, album/playlist tracklist mapping, MP3 audio-only enforcement)
     direct/             # Direct audio/video URLs
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
@@ -51,8 +51,8 @@ src-tauri/
   tauri.android.conf.json # Android platform override (devUrl: null, frontendDist: ../dist)
   icons/                # Platform icons (transparent background, electric cyan/indigo flux vortex emblem: desktop PNGs, ICO, ICNS, iOS, and Android mipmaps)
   src/
-    commands/           # Tauri commands: download (per-job output_dir), media, storage (presets, verify_storage_location), system, updater
-    providers/          # YouTube, Spotify, and Direct providers in Rust
+    commands/           # Tauri commands: download (per-job output_dir, direct spotify_dl routing), media, storage (presets, verify_storage_location), system, updater
+    providers/          # YouTube, Spotify, and Direct providers in Rust (spotify_dl: non-yt-dlp SpotSaver API stream tunneling & FFmpeg ID3 tagging)
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
     storage/            # Path validation, collision avoidance (Song (1).mp3), atomic moves, persistence, SAF URI write support
@@ -64,7 +64,7 @@ src-tauri/
   gen/android/
     app/src/main/java/com/localflux/app/
       MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
-      DownloaderBridge.kt             # WebView JS Interface: bundled youtubedl-android, state & initDeferred synchronization, getActiveJobIds inspection, SD card SAF streaming, container header validation, foreground notifications
+      DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
       SafBridge.kt                    # SAF directory picker, storage presets, verifyStorageLocation, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill

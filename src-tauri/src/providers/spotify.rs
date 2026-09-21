@@ -1,5 +1,5 @@
 use crate::errors::AppError;
-use crate::media::formats::MediaInfo;
+use crate::media::formats::{FormatInfo, MediaInfo, TrackItem};
 use regex::Regex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,17 +11,23 @@ pub enum SpotifyType {
 }
 
 pub fn is_spotify_url(url: &str) -> bool {
-    let re = Regex::new(r"^(https?://)?open\.spotify\.com/(track|album|playlist|episode)/[a-zA-Z0-9]+").unwrap();
-    re.is_match(url.trim())
+    let trimmed = url.trim();
+    let re_http = Regex::new(r"^(https?://)?(open\.)?spotify\.com/(track|album|playlist|episode)/[a-zA-Z0-9]+").unwrap();
+    let re_uri = Regex::new(r"^spotify:(track|album|playlist|episode):[a-zA-Z0-9]+").unwrap();
+    re_http.is_match(trimmed) || re_uri.is_match(trimmed)
 }
 
 pub fn parse_spotify_url(url: &str) -> Result<(SpotifyType, String), AppError> {
-    let re = Regex::new(r"open\.spotify\.com/(track|album|playlist|episode)/([a-zA-Z0-9]+)").unwrap();
-    if let Some(caps) = re.captures(url.trim()) {
+    let trimmed = url.trim();
+    let re_http = Regex::new(r"(?:open\.)?spotify\.com/(track|album|playlist|episode)/([a-zA-Z0-9]+)").unwrap();
+    let re_uri = Regex::new(r"spotify:(track|album|playlist|episode):([a-zA-Z0-9]+)").unwrap();
+
+    let caps = re_http.captures(trimmed).or_else(|| re_uri.captures(trimmed));
+    if let Some(caps) = caps {
         let kind_str = caps.get(1).map(|m| m.as_str()).unwrap_or("");
         let id = caps.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
 
-        let kind = match kind_str {
+        let kind = match kind_str.to_lowercase().as_str() {
             "track" => SpotifyType::Track,
             "album" => SpotifyType::Album,
             "playlist" => SpotifyType::Playlist,
@@ -35,8 +41,126 @@ pub fn parse_spotify_url(url: &str) -> Result<(SpotifyType, String), AppError> {
     }
 }
 
-pub fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> {
+pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> {
     let (kind, id) = parse_spotify_url(url)?;
+    let canonical_url = match kind {
+        SpotifyType::Track => format!("https://open.spotify.com/track/{id}"),
+        SpotifyType::Album => format!("https://open.spotify.com/album/{id}"),
+        SpotifyType::Playlist => format!("https://open.spotify.com/playlist/{id}"),
+        SpotifyType::Episode => format!("https://open.spotify.com/episode/{id}"),
+    };
+
+    let formats = vec![
+        FormatInfo {
+            format_id: "best-mp3".to_string(),
+            ext: "mp3".to_string(),
+            resolution: None,
+            vcodec: None,
+            acodec: Some("mp3".to_string()),
+            filesize: None,
+        },
+        FormatInfo {
+            format_id: "high-mp3".to_string(),
+            ext: "mp3".to_string(),
+            resolution: None,
+            vcodec: None,
+            acodec: Some("mp3".to_string()),
+            filesize: None,
+        },
+        FormatInfo {
+            format_id: "medium-mp3".to_string(),
+            ext: "mp3".to_string(),
+            resolution: None,
+            vcodec: None,
+            acodec: Some("mp3".to_string()),
+            filesize: None,
+        },
+    ];
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .ok();
+
+    if let Some(ref c) = client {
+        let spotsaver_url = format!("https://spotsaver.net/api/spotify/?url={}", canonical_url);
+        if let Ok(res) = c
+            .get(&spotsaver_url)
+            .header("Referer", "https://spotsaver.net/results/")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .send()
+            .await
+        {
+            if res.status().is_success() {
+                if let Ok(data) = res.json::<serde_json::Value>().await {
+                    if let Some(items) = data.get("items").and_then(|i| i.as_array()) {
+                        if !items.is_empty() {
+                            let is_coll = matches!(kind, SpotifyType::Album | SpotifyType::Playlist);
+                            let first_item = &items[0];
+                            let first_title = first_item.get("title").and_then(|v| v.as_str()).unwrap_or("Spotify Audio");
+                            let first_artist = first_item.get("artist").and_then(|v| v.as_str()).unwrap_or("Spotify");
+                            let first_thumb = first_item.get("thumbnail").and_then(|v| v.as_str()).map(|s| s.to_string());
+                            let first_duration = first_item.get("duration").and_then(|v| v.as_u64());
+
+                            if is_coll {
+                                let mut track_items = Vec::new();
+                                for (idx, item) in items.iter().enumerate() {
+                                    let t_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                    let t_title = item.get("title").and_then(|v| v.as_str()).unwrap_or("Track").to_string();
+                                    let t_artist = item.get("artist").and_then(|v| v.as_str()).unwrap_or(first_artist).to_string();
+                                    let t_album = item.get("album").and_then(|v| v.as_str()).map(|s| s.to_string());
+                                    let t_dur = item.get("duration").and_then(|v| v.as_u64()).map(|d| d * 1000);
+                                    let t_thumb = item.get("thumbnail").and_then(|v| v.as_str()).map(|s| s.to_string()).or_else(|| first_thumb.clone());
+                                    let t_prev = item.get("previewUrl").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+                                    track_items.push(TrackItem {
+                                        id: if !t_id.is_empty() { t_id } else { format!("track-{}", idx + 1) },
+                                        position: (idx + 1) as u32,
+                                        title: t_title,
+                                        artist: t_artist,
+                                        album: t_album,
+                                        duration_ms: t_dur,
+                                        thumbnail: t_thumb,
+                                        preview_url: t_prev,
+                                    });
+                                }
+
+                                let coll_name = if kind == SpotifyType::Album { "album" } else { "playlist" };
+                                return Ok(MediaInfo {
+                                    url: canonical_url,
+                                    provider: "spotify".to_string(),
+                                    title: format!("{} ({})", first_artist, first_title),
+                                    author: Some(first_artist.to_string()),
+                                    thumbnail: first_thumb,
+                                    duration: first_duration,
+                                    formats,
+                                    description: Some(format!("Spotify {} • {} tracks", coll_name, track_items.len())),
+                                    is_collection: Some(true),
+                                    collection_type: Some(coll_name.to_string()),
+                                    tracks: Some(track_items),
+                                });
+                            } else {
+                                return Ok(MediaInfo {
+                                    url: canonical_url,
+                                    provider: "spotify".to_string(),
+                                    title: first_title.to_string(),
+                                    author: Some(first_artist.to_string()),
+                                    thumbnail: first_thumb,
+                                    duration: first_duration,
+                                    formats,
+                                    description: Some(format!("Spotify Track • {} - {}", first_artist, first_title)),
+                                    is_collection: Some(false),
+                                    collection_type: None,
+                                    tracks: None,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let kind_name = match kind {
         SpotifyType::Track => "Track",
         SpotifyType::Album => "Album",
@@ -45,16 +169,21 @@ pub fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> {
     };
 
     Ok(MediaInfo {
-        url: url.to_string(),
+        url: canonical_url,
         provider: "spotify".to_string(),
         title: format!("Spotify {kind_name} ({id})"),
+        author: Some("Spotify".to_string()),
         thumbnail: None,
         duration: None,
-        formats: Vec::new(),
-        description: Some(
-            "Spotify catalog streaming content is protected by DRM and cannot be downloaded or ripped. LocalFlux does not bypass digital rights management.".to_string(),
-        ),
-        ..Default::default()
+        formats,
+        description: Some(format!("Spotify {kind_name} audio source")),
+        is_collection: Some(matches!(kind, SpotifyType::Album | SpotifyType::Playlist)),
+        collection_type: if matches!(kind, SpotifyType::Album | SpotifyType::Playlist) {
+            Some(kind_name.to_lowercase())
+        } else {
+            None
+        },
+        tracks: None,
     })
 }
 

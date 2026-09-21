@@ -26,10 +26,7 @@ export class ProviderRegistry {
 
   findProviderForUrl(urlStr: string): MediaProvider | undefined {
     try {
-      let normalized = urlStr.trim();
-      if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
-        normalized = "https://" + normalized;
-      }
+      const normalized = normalizeMediaUrl(urlStr);
       const url = new URL(normalized);
       for (const provider of this.providers.values()) {
         if (provider.canHandle(url)) {
@@ -41,6 +38,18 @@ export class ProviderRegistry {
     }
     return undefined;
   }
+}
+
+export function normalizeMediaUrl(urlStr: string): string {
+  const trimmed = urlStr.trim();
+  const spotifyMatch = trimmed.match(/^spotify:(track|album|playlist|episode):([a-zA-Z0-9]+)$/i);
+  if (spotifyMatch) {
+    return `https://open.spotify.com/${spotifyMatch[1].toLowerCase()}/${spotifyMatch[2]}`;
+  }
+  if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+    return "https://" + trimmed;
+  }
+  return trimmed;
 }
 
 export const registry = new ProviderRegistry();

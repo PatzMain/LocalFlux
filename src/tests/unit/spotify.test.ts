@@ -3,6 +3,7 @@ import {
   parseSpotifyUrl,
   parseSpotifyEmbedHtml,
   entityToMediaInfo,
+  spotSaverToMediaInfo,
 } from "../../providers/spotify/parser";
 
 describe("Spotify Parser & URL Identification", () => {
@@ -123,5 +124,92 @@ describe("Spotify Parser & URL Identification", () => {
       preview_url: "https://p.scdn.co/preview1.mp3",
       selected: true,
     });
+  });
+
+  it("transforms SpotSaver API response into MediaInfo", () => {
+    const singleTrackData = {
+      items: [
+        {
+          id: "track1",
+          title: "Blinding Lights",
+          artist: "The Weeknd",
+          album: "After Hours",
+          duration: 200,
+          thumbnail: "https://cdn.example.com/cover.jpg",
+        },
+      ],
+    };
+
+    const trackInfo = spotSaverToMediaInfo(
+      singleTrackData,
+      "https://open.spotify.com/track/track1",
+      { type: "track", id: "track1" }
+    );
+
+    expect(trackInfo.provider).toBe("spotify");
+    expect(trackInfo.title).toBe("Blinding Lights");
+    expect(trackInfo.author).toBe("The Weeknd");
+    expect(trackInfo.duration).toBe(200);
+    expect(trackInfo.is_collection).toBe(false);
+
+    const collectionData = {
+      items: [
+        {
+          id: "t1",
+          title: "Track 1",
+          artist: "Artist A",
+          album: "Greatest Hits",
+          duration: 180,
+          thumbnail: "https://cdn.example.com/album.jpg",
+        },
+        {
+          id: "t2",
+          title: "Track 2",
+          artist: "Artist A",
+          album: "Greatest Hits",
+          duration: 120,
+          thumbnail: "https://cdn.example.com/album.jpg",
+        },
+      ],
+    };
+
+    const albumInfo = spotSaverToMediaInfo(
+      collectionData,
+      "https://open.spotify.com/album/alb1",
+      { type: "album", id: "alb1" }
+    );
+
+    expect(albumInfo.provider).toBe("spotify");
+    expect(albumInfo.title).toBe("Greatest Hits");
+    expect(albumInfo.is_collection).toBe(true);
+    expect(albumInfo.tracks).toHaveLength(2);
+    expect(albumInfo.duration).toBe(300);
+  });
+});
+
+describe("Spotify URI & Registry Normalization (Issues #1 & #2)", () => {
+  it("normalizes spotify: URIs to canonical https URLs", async () => {
+    const { normalizeMediaUrl, registry } = await import("../../providers/registry");
+
+    expect(normalizeMediaUrl("spotify:track:4cOdK2wGLETKBW3PvgPWqT")).toBe(
+      "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+    );
+    expect(normalizeMediaUrl("spotify:album:0sNOF9WDwhWunNAHPD3Baj")).toBe(
+      "https://open.spotify.com/album/0sNOF9WDwhWunNAHPD3Baj"
+    );
+    expect(normalizeMediaUrl("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M")).toBe(
+      "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+    );
+    expect(normalizeMediaUrl("  spotify:episode:abc123  ")).toBe(
+      "https://open.spotify.com/episode/abc123"
+    );
+    expect(normalizeMediaUrl("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")).toBe(
+      "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+    );
+
+    const provider = registry.findProviderForUrl("spotify:track:4cOdK2wGLETKBW3PvgPWqT");
+    expect(provider).toBeDefined();
+    expect(provider?.id).toBe("spotify");
+    expect(provider?.name).toBe("Spotify");
   });
 });

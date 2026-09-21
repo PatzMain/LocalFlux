@@ -221,71 +221,6 @@ class DownloaderBridge(
                     val cacheDir = File(context.cacheDir, "localflux_scratch_$jobId")
                     if (!cacheDir.exists()) cacheDir.mkdirs()
 
-                    val targetUrl = if (isSpotify) {
-                        if (!spotifyArtist.isNullOrBlank() && !spotifyTitle.isNullOrBlank()) {
-                            "ytsearch1:$spotifyArtist - $spotifyTitle Official Audio"
-                        } else if (!spotifyTitle.isNullOrBlank()) {
-                            "ytsearch1:$spotifyTitle Official Audio"
-                        } else {
-                            "ytsearch1:${url.trim()}"
-                        }
-                    } else {
-                        url.trim()
-                    }
-
-                    val outputPattern = if (isSpotify) {
-                        val cleanName = if (!spotifyArtist.isNullOrBlank() && !spotifyTitle.isNullOrBlank()) {
-                            "$spotifyArtist - $spotifyTitle".replace(Regex("[^a-zA-Z0-9._ -]"), "_")
-                        } else if (!spotifyTitle.isNullOrBlank()) {
-                            spotifyTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
-                        } else {
-                            "spotify_$jobId"
-                        }
-                        "${cacheDir.absolutePath}/$cleanName.%(ext)s"
-                    } else {
-                        "${cacheDir.absolutePath}/%(title)s.%(ext)s"
-                    }
-
-                    val request = YoutubeDLRequest(targetUrl)
-                    request.addOption("--no-playlist")
-                    request.addOption("--no-warnings")
-                    request.addOption("-o", outputPattern)
-
-                    if (isSpotify || format.equals("mp3", ignoreCase = true)) {
-                        request.addOption("-x")
-                        request.addOption("--audio-format", "mp3")
-                        request.addOption("--add-metadata")
-                        request.addOption("--embed-thumbnail")
-                        when (quality.lowercase()) {
-                            "medium" -> request.addOption("--audio-quality", "4")
-                            "low" -> request.addOption("--audio-quality", "8")
-                            else -> request.addOption("--audio-quality", "0")
-                        }
-                        if (isSpotify) {
-                            if (!spotifyTitle.isNullOrBlank()) {
-                                request.addOption("--postprocessor-args", "ffmpeg:-metadata title=\"${spotifyTitle.replace("\"", "\\\"")}\"")
-                            }
-                            if (!spotifyArtist.isNullOrBlank()) {
-                                request.addOption("--postprocessor-args", "ffmpeg:-metadata artist=\"${spotifyArtist.replace("\"", "\\\"")}\"")
-                            }
-                            if (!spotifyAlbum.isNullOrBlank()) {
-                                request.addOption("--postprocessor-args", "ffmpeg:-metadata album=\"${spotifyAlbum.replace("\"", "\\\"")}\"")
-                            }
-                        }
-                    } else {
-                        request.addOption("--merge-output-format", "mp4")
-                        // Prioritize H.264 (avc1) video and AAC (mp4a) audio for universal hardware acceleration across all Android devices
-                        val formatStr = when (quality.lowercase()) {
-                            "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
-                            "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
-                            "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
-                            else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-                        }
-                        request.addOption("-f", formatStr)
-                        request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
-                    }
-
-                    // Notify start
                     val displayLabel = if (isSpotify && !spotifyTitle.isNullOrBlank()) {
                         if (!spotifyArtist.isNullOrBlank()) "$spotifyArtist - $spotifyTitle" else spotifyTitle
                     } else {
@@ -294,18 +229,58 @@ class DownloaderBridge(
                     updateForegroundService(displayLabel, "Downloading media...", 5)
                     emitEventToFrontend(jobId, "downloading", 5f, "0 MB/s", "--:--", 0, 0, null)
 
-                    // Execute via bundled engine
-                    val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
-                        val speed = parseSpeedFromLine(line)
-                        val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
-                        updateForegroundService(displayLabel, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
-                        emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
-                    }
+                    val producedFile = if (isSpotify) {
+                        downloadSpotifyDirect(
+                            jobId = jobId,
+                            spotifyTitle = spotifyTitle ?: "",
+                            spotifyArtist = spotifyArtist ?: "",
+                            spotifyAlbum = spotifyAlbum,
+                            cacheDir = cacheDir,
+                            displayLabel = displayLabel
+                        )
+                    } else {
+                        val targetUrl = url.trim()
+                        val outputPattern = "${cacheDir.absolutePath}/%(title)s.%(ext)s"
 
-                    // Relocate produced file to target directory
-                    val producedFile = cacheDir.listFiles()?.firstOrNull {
-                        if (isSpotify || format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
-                        else it.name.endsWith(".mp4", ignoreCase = true)
+                        val request = YoutubeDLRequest(targetUrl)
+                        request.addOption("--no-playlist")
+                        request.addOption("--no-warnings")
+                        request.addOption("-o", outputPattern)
+
+                        if (format.equals("mp3", ignoreCase = true)) {
+                            request.addOption("-x")
+                            request.addOption("--audio-format", "mp3")
+                            request.addOption("--add-metadata")
+                            request.addOption("--embed-thumbnail")
+                            when (quality.lowercase()) {
+                                "medium" -> request.addOption("--audio-quality", "4")
+                                "low" -> request.addOption("--audio-quality", "8")
+                                else -> request.addOption("--audio-quality", "0")
+                            }
+                        } else {
+                            request.addOption("--merge-output-format", "mp4")
+                            val formatStr = when (quality.lowercase()) {
+                                "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
+                                "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
+                                "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
+                                else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+                            }
+                            request.addOption("-f", formatStr)
+                            request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
+                        }
+
+                        // Execute via bundled engine
+                        val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
+                            val speed = parseSpeedFromLine(line)
+                            val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
+                            updateForegroundService(displayLabel, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
+                            emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
+                        }
+
+                        cacheDir.listFiles()?.firstOrNull {
+                            if (format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
+                            else it.name.endsWith(".mp4", ignoreCase = true)
+                        }
                     }
 
                     if (producedFile == null || !producedFile.exists() || producedFile.length() == 0L) {
@@ -404,6 +379,223 @@ class DownloaderBridge(
             YoutubeDL.getInstance().destroyProcessById(jobId)
             stopForegroundService()
             true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun downloadSpotifyDirect(
+        jobId: String,
+        spotifyTitle: String,
+        spotifyArtist: String,
+        spotifyAlbum: String?,
+        cacheDir: File,
+        displayLabel: String
+    ): File {
+        val cleanTitle = spotifyTitle.trim()
+        val cleanArtist = spotifyArtist.trim()
+        if (cleanTitle.isEmpty()) {
+            throw IllegalArgumentException("Cannot download Spotify track: Track title is missing")
+        }
+
+        // 1. Resolve direct download URL via SpotSaver API
+        val directUrl = resolveSpotifyStreamUrl(cleanTitle, cleanArtist)
+
+        // 2. Stream into raw scratch file
+        val cleanName = if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+            "$cleanArtist - $cleanTitle".replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+        } else {
+            cleanTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+        }
+        val rawFile = File(cacheDir, "raw_${jobId}.mp3")
+        val finalFile = File(cacheDir, "$cleanName.mp3")
+
+        streamHttpFile(directUrl, rawFile, jobId, displayLabel)
+
+        // 3. Tag with FFmpeg if available, or rename
+        val tagged = tagWithFFmpeg(rawFile, finalFile, cleanTitle, cleanArtist, spotifyAlbum)
+        if (tagged && finalFile.exists() && finalFile.length() > 0L) {
+            rawFile.delete()
+            return finalFile
+        }
+
+        if (rawFile.exists() && rawFile.length() > 0L) {
+            rawFile.renameTo(finalFile)
+            return finalFile
+        }
+
+        throw IllegalStateException("Produced Spotify media file not found or is 0 bytes")
+    }
+
+    private fun resolveSpotifyStreamUrl(title: String, artist: String): String {
+        // Step 1: POST https://spotsaver.net/api/get-id/
+        val getIdConn = java.net.URL("https://spotsaver.net/api/get-id/").openConnection() as java.net.HttpURLConnection
+        getIdConn.requestMethod = "POST"
+        getIdConn.setRequestProperty("Content-Type", "application/json")
+        getIdConn.setRequestProperty("Referer", "https://spotsaver.net/results/")
+        getIdConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        getIdConn.connectTimeout = 12000
+        getIdConn.readTimeout = 12000
+        getIdConn.doOutput = true
+
+        val getIdBody = JSONObject().apply {
+            put("title", title)
+            put("artist", artist)
+        }.toString()
+
+        getIdConn.outputStream.use { os ->
+            os.write(getIdBody.toByteArray(Charsets.UTF_8))
+        }
+
+        if (getIdConn.responseCode !in 200..299) {
+            throw IOException("SpotSaver get-id failed with HTTP ${getIdConn.responseCode}")
+        }
+
+        val getIdResp = getIdConn.inputStream.bufferedReader().use { it.readText() }
+        val getIdJson = JSONObject(getIdResp)
+        val videoId = getIdJson.optString("videoId")
+        if (videoId.isNullOrBlank()) {
+            throw IOException("Could not locate audio match for '$artist - $title'")
+        }
+
+        // Step 2: POST https://spotsaver.net/api/download/
+        val dlConn = java.net.URL("https://spotsaver.net/api/download/").openConnection() as java.net.HttpURLConnection
+        dlConn.requestMethod = "POST"
+        dlConn.setRequestProperty("Content-Type", "application/json")
+        dlConn.setRequestProperty("Referer", "https://spotsaver.net/results/")
+        dlConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        dlConn.connectTimeout = 12000
+        dlConn.readTimeout = 12000
+        dlConn.doOutput = true
+
+        val dlBody = JSONObject().apply {
+            put("videoId", videoId)
+            put("format", "mp3")
+            put("title", if (artist.isNotBlank()) "$artist - $title" else title)
+        }.toString()
+
+        dlConn.outputStream.use { os ->
+            os.write(dlBody.toByteArray(Charsets.UTF_8))
+        }
+
+        if (dlConn.responseCode !in 200..299) {
+            throw IOException("SpotSaver download request failed with HTTP ${dlConn.responseCode}")
+        }
+
+        val dlResp = dlConn.inputStream.bufferedReader().use { it.readText() }
+        val dlJson = JSONObject(dlResp)
+        val downloadUrl = dlJson.optString("downloadUrl").ifBlank {
+            dlJson.optString("url").ifBlank {
+                dlJson.optString("mediaUrl")
+            }
+        }
+
+        if (downloadUrl.isNullOrBlank()) {
+            throw IOException("SpotSaver did not return a valid MP3 download stream URL")
+        }
+
+        return downloadUrl
+    }
+
+    private fun streamHttpFile(streamUrl: String, destFile: File, jobId: String, displayLabel: String) {
+        val conn = java.net.URL(streamUrl).openConnection() as java.net.HttpURLConnection
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.connect()
+
+        if (conn.responseCode !in 200..299) {
+            throw IOException("Audio stream failed with HTTP ${conn.responseCode}")
+        }
+
+        val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            conn.contentLengthLong
+        } else {
+            conn.contentLength.toLong()
+        }
+
+        var downloadedBytes = 0L
+        val startTime = System.currentTimeMillis()
+        var lastEmitTime = startTime
+
+        conn.inputStream.use { input ->
+            destFile.outputStream().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var bytesRead: Int
+                while (input.read(buffer).also { bytesRead = it } != -1) {
+                    synchronized(activeJobIds) {
+                        if (!activeJobIds.contains(jobId)) {
+                            throw kotlinx.coroutines.CancellationException("Download cancelled by user")
+                        }
+                    }
+
+                    output.write(buffer, 0, bytesRead)
+                    downloadedBytes += bytesRead
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitTime >= 300 || (totalBytes > 0 && downloadedBytes >= totalBytes)) {
+                        val elapsedSecs = (now - startTime) / 1000.0
+                        val speedBps = if (elapsedSecs > 0) downloadedBytes / elapsedSecs else 0.0
+                        val speedStr = if (speedBps >= 1024.0 * 1024.0) {
+                            String.format(java.util.Locale.US, "%.1f MB/s", speedBps / (1024.0 * 1024.0))
+                        } else {
+                            String.format(java.util.Locale.US, "%.0f KB/s", speedBps / 1024.0)
+                        }
+
+                        val pct = if (totalBytes > 0) {
+                            ((downloadedBytes.toFloat() / totalBytes.toFloat()) * 98f).coerceAtMost(98f)
+                        } else {
+                            50f
+                        }
+
+                        val etaStr = if (totalBytes > 0 && speedBps > 0) {
+                            val rem = (totalBytes - downloadedBytes).coerceAtLeast(0)
+                            val etaSec = (rem / speedBps).toLong()
+                            String.format(java.util.Locale.US, "%02d:%02d", etaSec / 60, etaSec % 60)
+                        } else {
+                            "--:--"
+                        }
+
+                        updateForegroundService(displayLabel, "Downloading: ${pct.toInt()}% ($speedStr)", pct.toInt())
+                        emitEventToFrontend(jobId, "downloading", pct, speedStr, etaStr, downloadedBytes, totalBytes, null)
+                        lastEmitTime = now
+                    }
+                }
+                output.flush()
+            }
+        }
+    }
+
+    private fun tagWithFFmpeg(
+        rawFile: File,
+        finalFile: File,
+        title: String,
+        artist: String,
+        album: String?
+    ): Boolean {
+        return try {
+            val args = mutableListOf(
+                "-y",
+                "-i", rawFile.absolutePath,
+                "-c", "copy",
+                "-id3v2_version", "3"
+            )
+            if (title.isNotBlank()) {
+                args.add("-metadata")
+                args.add("title=$title")
+            }
+            if (artist.isNotBlank()) {
+                args.add("-metadata")
+                args.add("artist=$artist")
+            }
+            if (!album.isNullOrBlank()) {
+                args.add("-metadata")
+                args.add("album=$album")
+            }
+            args.add(finalFile.absolutePath)
+
+            com.yausername.ffmpeg.FFmpeg.getInstance().execute(args.toTypedArray(), null)
+            finalFile.exists() && finalFile.length() > 0L
         } catch (_: Throwable) {
             false
         }

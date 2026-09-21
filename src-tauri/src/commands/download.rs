@@ -3,9 +3,7 @@ use crate::media::binaries::BinaryPaths;
 use crate::media::formats::{DownloadJob, DownloadRequest, JobStatus, RequestedFormat};
 use crate::process::cancellation::CancellationRegistry;
 use crate::process::runner::run_supervised_process;
-use crate::providers::spotify::{
-    build_spotify_download_args, build_spotify_search_query, verify_spotify_download_allowed,
-};
+use crate::providers::spotify::verify_spotify_download_allowed;
 use crate::providers::youtube::{build_ytdlp_download_args, map_ytdlp_error, normalize_youtube_url};
 use crate::storage::atomic::{atomic_move_or_copy, cleanup_incomplete_files};
 use crate::storage::paths::{resolve_unique_path, sanitize_filename};
@@ -209,48 +207,76 @@ async fn execute_download_pipeline(
     }
 
     let is_spotify = request.provider == "spotify";
-    let target_query = if is_spotify {
-        build_spotify_search_query(request.author.as_deref(), request.title.as_deref(), url)
-    } else {
-        url.to_string()
-    };
+    if is_spotify {
+        let title = request.title.as_deref().unwrap_or("");
+        let author = request.author.as_deref().unwrap_or("");
+        let album = request.album.as_deref();
 
-    let out_template = if is_spotify {
-        let prefix = if let (Some(ref a), Some(ref t)) = (&request.author, &request.title) {
-            sanitize_filename(&format!("{} - {}", a.trim(), t.trim()))
-        } else if let Some(ref t) = request.title {
-            sanitize_filename(t.trim())
-        } else {
-            format!("media_{}", job_id)
+        // 1. Resolve direct MP3 download stream URL
+        let stream_url = crate::providers::spotify_dl::resolve_spotify_mp3_download_url(title, author, url).await?;
+
+        // 2. Stream into raw scratch file
+        let raw_file = scratch_dir.join(format!("raw_{}.mp3", job_id));
+        let job_id_clone = job_id.to_string();
+        let app_clone = app.clone();
+
+        let progress_cb = move |pct: f32, speed: String, eta: String, downloaded: u64, total: u64| {
+            let store = StateStore::global();
+            if let Some(mut job) = store.get_job(&job_id_clone) {
+                job.progress = pct;
+                job.speed = speed;
+                job.eta = eta;
+                job.downloaded_bytes = downloaded;
+                job.total_bytes = total;
+                if pct >= 98.0 {
+                    job.status = JobStatus::Converting;
+                }
+                let _ = store.add_or_update(job.clone());
+                let _ = app_clone.emit("download-update", &job);
+            }
         };
-        scratch_dir.join(format!("{}.%(ext)s", prefix))
-    } else {
-        scratch_dir.join("%(title)s.%(ext)s")
-    };
+
+        crate::providers::spotify_dl::download_spotify_stream(&stream_url, &raw_file, token.clone(), progress_cb).await?;
+
+        // 3. Tag and finalize with local FFmpeg
+        let prefix = if !author.trim().is_empty() && !title.trim().is_empty() {
+            sanitize_filename(&format!("{} - {}", author.trim(), title.trim()))
+        } else if !title.trim().is_empty() {
+            sanitize_filename(title.trim())
+        } else {
+            format!("spotify_{}", job_id)
+        };
+        let final_scratch = scratch_dir.join(format!("{}.mp3", prefix));
+
+        crate::providers::spotify_dl::tag_spotify_mp3(
+            &bins.ffmpeg,
+            &raw_file,
+            &final_scratch,
+            Some(title),
+            Some(author),
+            album,
+        ).await?;
+
+        let safe_name = sanitize_filename(&format!("{}.mp3", prefix));
+        let final_dest = resolve_unique_path(&target_dir.join(safe_name));
+        atomic_move_or_copy(&final_scratch, &final_dest)?;
+
+        return Ok(final_dest.to_string_lossy().to_string());
+    }
+
+    let out_template = scratch_dir.join("%(title)s.%(ext)s");
     let out_template_str = out_template.to_string_lossy();
 
-    let args: Vec<String> = if is_spotify {
-        build_spotify_download_args(
-            &target_query,
-            &out_template_str,
-            request.quality,
-            &bins.ffmpeg,
-            request.author.as_deref(),
-            request.title.as_deref(),
-            request.album.as_deref(),
-        )
-    } else {
-        build_ytdlp_download_args(
-            url,
-            &out_template_str,
-            request.format,
-            request.quality,
-            &bins.ffmpeg,
-        )
-        .into_iter()
-        .map(|s| s.to_string())
-        .collect()
-    };
+    let args: Vec<String> = build_ytdlp_download_args(
+        url,
+        &out_template_str,
+        request.format,
+        request.quality,
+        &bins.ffmpeg,
+    )
+    .into_iter()
+    .map(|s| s.to_string())
+    .collect();
 
     let progress_regex = Regex::new(
         r"\[download\]\s+([0-9.]+)%\s+of\s+~?([0-9.]+[A-Za-z]+)\s+at\s+([0-9.]+[A-Za-z]+/s)\s+ETA\s+([0-9:]+)",

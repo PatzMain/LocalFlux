@@ -337,14 +337,73 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
     case "resolve_media": {
       const url = (args?.url as string) || "";
       if (url.includes("spotify")) {
+        const isCollection = url.includes("/album/") || url.includes("/playlist/");
+        const isAlbum = url.includes("/album/");
+        if (isCollection) {
+          return {
+            url,
+            title: isAlbum ? "Mock Spotify Album" : "Mock Spotify Playlist",
+            author: "Mock Artist",
+            thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
+            duration: 540,
+            provider: "spotify",
+            is_collection: true,
+            collection_type: isAlbum ? "album" : "playlist",
+            formats: [
+              { format_id: "best-mp3", ext: "mp3" },
+              { format_id: "high-mp3", ext: "mp3" },
+              { format_id: "medium-mp3", ext: "mp3" },
+            ],
+            description: `${isAlbum ? "Album" : "Playlist"} • 3 tracks`,
+            tracks: [
+              {
+                id: "mock-track-1",
+                position: 1,
+                title: "Cybernetic Horizon",
+                artist: "Mock Artist",
+                album: "Mock Spotify Album",
+                duration_ms: 180000,
+                thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
+                selected: true,
+              },
+              {
+                id: "mock-track-2",
+                position: 2,
+                title: "Neon Velocity",
+                artist: "Mock Artist",
+                album: "Mock Spotify Album",
+                duration_ms: 160000,
+                thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
+                selected: true,
+              },
+              {
+                id: "mock-track-3",
+                position: 3,
+                title: "Pulse Resonance",
+                artist: "Mock Artist",
+                album: "Mock Spotify Album",
+                duration_ms: 200000,
+                thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
+                selected: true,
+              },
+            ],
+          } as T;
+        }
+
         return {
           url,
-          title: "Spotify Track - Legal Compliance Notice",
+          title: "Mock Spotify Track",
+          author: "Mock Artist",
           thumbnail: "https://images.unsplash.com/photo-1614680376593-902f749f7ffc?w=480&q=80",
           duration: 180,
           provider: "spotify",
-          formats: [],
-          description: "Spotify DRM Protected - Cannot rip catalog audio",
+          is_collection: false,
+          formats: [
+            { format_id: "best-mp3", ext: "mp3" },
+            { format_id: "high-mp3", ext: "mp3" },
+            { format_id: "medium-mp3", ext: "mp3" },
+          ],
+          description: "Track • Mock Artist - Mock Spotify Track",
         } as T;
       }
 

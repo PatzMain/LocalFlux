@@ -30,6 +30,11 @@ fn test_spotify_support() {
     assert_eq!(kind, SpotifyType::Track);
     assert_eq!(id, "4cOdK2wGLETKBW3PvgPWqT");
 
+    let uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+    let (uri_kind, uri_id) = parse_spotify_url(uri).expect("Should parse Spotify URI");
+    assert_eq!(uri_kind, SpotifyType::Track);
+    assert_eq!(uri_id, "4cOdK2wGLETKBW3PvgPWqT");
+
     assert!(verify_spotify_download_allowed().is_ok());
 
     let query = localflux_lib::providers::spotify::build_spotify_search_query(

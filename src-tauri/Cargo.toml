@@ -34,6 +34,7 @@ uuid = { version = "1.8", features = ["v4", "serde"] }
 tempfile = "3.10"
 url = "2.5"
 libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
