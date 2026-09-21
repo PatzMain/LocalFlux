@@ -412,15 +412,14 @@ class DownloaderBridge(
 
         streamHttpFile(directUrl, rawFile, jobId, displayLabel)
 
-        // 3. Tag with FFmpeg if available, or rename
-        val tagged = tagWithFFmpeg(rawFile, finalFile, cleanTitle, cleanArtist, spotifyAlbum)
-        if (tagged && finalFile.exists() && finalFile.length() > 0L) {
-            rawFile.delete()
-            return finalFile
-        }
-
+        // 3. Tag with MP3 metadata if available, then finalize file
         if (rawFile.exists() && rawFile.length() > 0L) {
-            rawFile.renameTo(finalFile)
+            tagMp3(rawFile, cleanTitle, cleanArtist, spotifyAlbum)
+            if (rawFile.renameTo(finalFile)) {
+                return finalFile
+            }
+            rawFile.copyTo(finalFile, overwrite = true)
+            rawFile.delete()
             return finalFile
         }
 
@@ -566,38 +565,42 @@ class DownloaderBridge(
         }
     }
 
-    private fun tagWithFFmpeg(
-        rawFile: File,
-        finalFile: File,
+    private fun tagMp3(
+        file: File,
         title: String,
         artist: String,
         album: String?
-    ): Boolean {
-        return try {
-            val args = mutableListOf(
-                "-y",
-                "-i", rawFile.absolutePath,
-                "-c", "copy",
-                "-id3v2_version", "3"
-            )
-            if (title.isNotBlank()) {
-                args.add("-metadata")
-                args.add("title=$title")
-            }
-            if (artist.isNotBlank()) {
-                args.add("-metadata")
-                args.add("artist=$artist")
-            }
-            if (!album.isNullOrBlank()) {
-                args.add("-metadata")
-                args.add("album=$album")
-            }
-            args.add(finalFile.absolutePath)
+    ) {
+        try {
+            if (!file.exists() || file.length() == 0L) return
+            val tag = ByteArray(128)
+            tag[0] = 'T'.code.toByte()
+            tag[1] = 'A'.code.toByte()
+            tag[2] = 'G'.code.toByte()
+            val titleBytes = title.toByteArray(Charsets.ISO_8859_1)
+            System.arraycopy(titleBytes, 0, tag, 3, minOf(titleBytes.size, 30))
+            val artistBytes = artist.toByteArray(Charsets.ISO_8859_1)
+            System.arraycopy(artistBytes, 0, tag, 33, minOf(artistBytes.size, 30))
+            val albumBytes = (album ?: "").toByteArray(Charsets.ISO_8859_1)
+            System.arraycopy(albumBytes, 0, tag, 63, minOf(albumBytes.size, 30))
+            tag[127] = 255.toByte()
 
-            com.yausername.ffmpeg.FFmpeg.getInstance().execute(args.toTypedArray(), null)
-            finalFile.exists() && finalFile.length() > 0L
+            java.io.RandomAccessFile(file, "rw").use { raf ->
+                if (raf.length() >= 128) {
+                    raf.seek(raf.length() - 128)
+                    val existing = ByteArray(3)
+                    raf.readFully(existing)
+                    if (existing[0] == 'T'.code.toByte() && existing[1] == 'A'.code.toByte() && existing[2] == 'G'.code.toByte()) {
+                        raf.seek(raf.length() - 128)
+                    } else {
+                        raf.seek(raf.length())
+                    }
+                } else {
+                    raf.seek(raf.length())
+                }
+                raf.write(tag)
+            }
         } catch (_: Throwable) {
-            false
         }
     }
 
