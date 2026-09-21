@@ -4,6 +4,15 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-09-21
+
+### Added
+- **Catalyst-Mobile SAF Storage System**: Upgraded storage architecture to match Catalyst Mobile's SAF implementation. Removed fixed directory presets in favor of explicit user folder selection via Android's native `ActivityResultContracts.OpenDocumentTree`.
+- **Clean Path Formatting**: Implemented intuitive storage path formatting displaying `/internal/{folder}` for primary storage or `/sdcard/{folder}` for removable storage media.
+- **Persistent Permission Caching**: Persisted selected SAF tree permissions across app restarts and device reboots via `localflux_saf_prefs`.
+- **Enforced Destination Folder**: Added destination folder selection guard in the Converter view, requiring an active destination before queuing or starting media downloads.
+
+
 ## [0.2.1] - 2026-09-21
 
 ### Added
