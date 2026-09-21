@@ -3,7 +3,7 @@ use crate::media::binaries::BinaryPaths;
 use crate::media::formats::MediaInfo;
 use crate::process::runner::run_supervised_process;
 use crate::providers::youtube::{build_ytdlp_extract_args, normalize_youtube_url, parse_youtube_json};
-use crate::providers::{detect_provider, spotify, direct};
+use crate::providers::{detect_provider, spotify, direct, twitter, tiktok};
 
 #[tauri::command]
 pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {

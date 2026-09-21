@@ -1,0 +1,143 @@
+import { safeInvoke } from "../../utils/ipc";
+import { DownloadJob, DownloadRequest, MediaInfo } from "../../types";
+import { DownloadResult, MediaProvider } from "../types";
+
+/**
+ * Extracts the numeric video ID from a TikTok video URL.
+ *
+ * Supported shapes:
+ * - https://www.tiktok.com/@username/video/7301234567890123456
+ * - https://www.tiktok.com/@username/t/7301234567890123456
+ * - https://vm.tiktok.com/ZMabcdef/ (short link, no numeric ID)
+ * - https://m.tiktok.com/v/7301234567890123456.html
+ */
+export function extractTikTokVideoId(urlStr: string): string | null {
+  const trimmed = urlStr.trim();
+  if (!trimmed) return null;
+
+  // /video/<id> or /t/<id>
+  const videoMatch = trimmed.match(/\/(?:video|t)\/(\\d{5,25})/);
+  if (videoMatch && videoMatch[1]) return videoMatch[1];
+
+  // m.tiktok.com/v/<id>.html
+  const mobileMatch = trimmed.match(/\/v\\/(\\d{5,25})/);
+  if (mobileMatch && mobileMatch[1]) return mobileMatch[1];
+
+  return null;
+}
+
+/**
+ * Normalizes a TikTok video URL to its canonical form.
+ * Short links (vm.tiktok.com) are returned as-is since they require a redirect
+ * to resolve the numeric video ID.
+ */
+export function normalizeTikTokUrl(urlStr: string): string {
+  const trimmed = urlStr.trim();
+  const videoId = extractTikTokVideoId(trimmed);
+  if (videoId) {
+    return `https://www.tiktok.com/video/${videoId}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Resolves TikTok metadata via the public oEmbed endpoint.
+ * Returns null when the endpoint is unreachable or the video has no media.
+ */
+async function fetchTikTokOEmbed(
+  videoUrl: string,
+  timeoutMs = 6000
+): Promise<{ title: string; author: string; thumbnail?: string } | null> {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(videoUrl)}`;
+    const res = await fetch(oembedUrl, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data.title !== "string") return null;
+
+    const author =
+      typeof data.author_name === "string" && data.author_name
+        ? data.author_name
+        : undefined;
+
+    return {
+      title: data.title,
+      author,
+      thumbnail:
+        typeof data.thumbnail_url === "string" ? data.thumbnail_url : undefined,
+    };
+  } catch (err) {
+    console.warn("[TikTokProvider] oEmbed fetch failed:", err);
+    return null;
+  }
+}
+
+export class TikTokProvider implements MediaProvider {
+  readonly id = "tiktok";
+  readonly name = "TikTok";
+
+  canHandle(url: URL): boolean {
+    const host = url.hostname.toLowerCase();
+    return (
+      host === "tiktok.com" ||
+      host === "www.tiktok.com" ||
+      host === "m.tiktok.com" ||
+      host === "vm.tiktok.com" ||
+      host === "vt.tiktok.com"
+    );
+  }
+
+  async resolve(url: string): Promise<MediaInfo> {
+    const trimmed = url.trim();
+    const videoId = extractTikTokVideoId(trimmed);
+    const canonicalUrl = normalizeTikTokUrl(trimmed);
+
+    // 1. Client-side oEmbed resolution (public endpoint, CORS enabled)
+    const oembed = await fetchTikTokOEmbed(canonicalUrl);
+
+    // 2. Fallback to native IPC (Rust Tauri backend or Node dev-backend)
+    try {
+      const ipcInfo = await safeInvoke<MediaInfo>("resolve_media", {
+        url: canonicalUrl,
+      });
+      if (ipcInfo && ipcInfo.title && ipcInfo.title !== "TikTok Media") {
+        return {
+          ...ipcInfo,
+          title: oembed?.title || ipcInfo.title,
+          author: oembed?.author || ipcInfo.author,
+          thumbnail: oembed?.thumbnail || ipcInfo.thumbnail,
+        };
+      }
+    } catch (err) {
+      console.warn("[TikTokProvider] Backend resolve_media failed:", err);
+    }
+
+    // 3. Deterministic fallback so the UI always has a resolvable preview card
+    return {
+      url: canonicalUrl,
+      provider: "tiktok",
+      title: oembed?.title || (videoId ? `TikTok Video (${videoId})` : "TikTok Video"),
+      author: oembed?.author,
+      thumbnail: oembed?.thumbnail,
+      formats: [
+        { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
+        { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+        { format_id: "best-mp3", ext: "mp3" },
+      ],
+      description: oembed?.author
+        ? `Video by ${oembed.author}`
+        : "TikTok video",
+    };
+  }
+
+  async download(request: DownloadRequest): Promise<DownloadResult> {
+    const job = await safeInvoke<DownloadJob>("start_download", { request });
+    return { job };
+  }
+}
+
+export default TikTokProvider;

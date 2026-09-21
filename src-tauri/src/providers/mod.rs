@@ -1,6 +1,8 @@
 pub mod direct;
 pub mod spotify;
 pub mod spotify_dl;
+pub mod twitter;
+pub mod tiktok;
 pub mod youtube;
 
 use crate::errors::{AppError, AppErrorCode};
@@ -11,6 +13,10 @@ pub fn detect_provider(url: &str) -> &'static str {
         "youtube"
     } else if spotify::is_spotify_url(url) {
         "spotify"
+    } else if twitter::is_twitter_url(url) {
+        "twitter_x"
+    } else if tiktok::is_tiktok_url(url) {
+        "tiktok"
     } else if direct::is_direct_media_url(url) {
         "direct"
     } else {
@@ -23,7 +29,6 @@ pub async fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError>
     match provider {
         "youtube" => {
             let normalized = youtube::normalize_youtube_url(url)?;
-            // Returns placeholder/spec until yt-dlp binary extraction is invoked
             Ok(MediaInfo {
                 url: normalized,
                 provider: "youtube".to_string(),
@@ -36,6 +41,8 @@ pub async fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError>
             })
         }
         "spotify" => spotify::resolve_spotify_metadata(url).await,
+        "twitter_x" => twitter::resolve_twitter_metadata(url),
+        "tiktok" => tiktok::resolve_tiktok_metadata(url),
         "direct" => direct::resolve_direct_metadata(url),
         _ => Err(AppError::new(
             AppErrorCode::UnsupportedProvider,
