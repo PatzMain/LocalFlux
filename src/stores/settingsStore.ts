@@ -1,40 +1,53 @@
 import { create } from "zustand";
 import { safeInvoke, isTauriAvailable } from "../utils/ipc";
-import { AppSettings, DirectoryPreset, DEFAULT_DIRECTORY_PRESETS, SystemInfo, StorageStatus } from "../types";
+import { AppSettings, SystemInfo, StorageStatus } from "../types";
 
 export function formatStoragePathForDisplay(raw: string): string {
-  if (!raw) return "Default Downloads";
+  if (!raw || !raw.trim()) return "No folder selected";
+
   if (raw.startsWith("content://")) {
     const decoded = decodeURIComponent(raw);
-    if (decoded.includes("primary:")) {
-      const sub = decoded.substring(decoded.indexOf("primary:") + 8).trim();
-      return sub ? `Internal Storage > ${sub}` : "Internal Storage";
+    const treeIdx = decoded.indexOf("/tree/");
+    const docIdx = decoded.indexOf("/document/");
+    const targetSegment = treeIdx !== -1
+      ? decoded.substring(treeIdx + 6)
+      : (docIdx !== -1 ? decoded.substring(docIdx + 10) : decoded);
+
+    if (targetSegment.includes(":")) {
+      const colonIdx = targetSegment.indexOf(":");
+      const volume = targetSegment.substring(0, colonIdx).replace(/^.*\//, "");
+      const relative = targetSegment.substring(colonIdx + 1).replace(/^\/+|\/+$/g, "");
+      const folderName = relative ? relative.substring(relative.lastIndexOf("/") + 1) : "";
+      const isPrimary = volume.toLowerCase() === "primary";
+
+      if (isPrimary) {
+        return folderName ? `/internal/${folderName}` : "/internal";
+      } else {
+        return folderName ? `/sdcard/${folderName}` : "/sdcard";
+      }
     }
-    const match = decoded.match(/tree\/([A-Za-z0-9_-]+):(.*)/);
-    if (match) {
-      const vol = match[1];
-      const sub = match[2];
-      const volName = vol.includes("-") ? "SD Card" : vol;
-      return sub ? `${volName} > ${sub}` : volName;
-    }
-    return "SD Card / Custom Storage";
+
+    const name = targetSegment.substring(targetSegment.lastIndexOf("/") + 1).replace(/^\/+|\/+$/g, "");
+    return name ? `/internal/${name}` : "/internal";
   }
-  return raw;
+
+  // Standard filesystem path (desktop / dev tests)
+  const normalized = raw.replace(/\\/g, "/").replace(/\/+$/, "");
+  const folderName = normalized.substring(normalized.lastIndexOf("/") + 1);
+  return folderName ? `/internal/${folderName}` : "/internal";
 }
 
 interface SettingsStore {
   settings: AppSettings;
   systemInfo: SystemInfo | null;
-  presets: DirectoryPreset[];
-  activePresetId: string | null;
   displayPath: string;
   storageStatus: StorageStatus | null;
   storageCheckLoading: boolean;
   loading: boolean;
   fetchSettings: () => Promise<void>;
-  fetchPresets: () => Promise<void>;
   updateSettings: (newSettings: AppSettings) => Promise<void>;
-  setDownloadDirectory: (path: string, presetId?: string | null, customDisplay?: string | null) => Promise<void>;
+  setDownloadDirectory: (path: string, customDisplay?: string | null) => Promise<void>;
+  clearDownloadDirectory: () => Promise<void>;
   pickDirectory: () => Promise<string | null>;
   verifyStorageLocation: (targetPath?: string) => Promise<StorageStatus | null>;
   fetchSystemInfo: () => Promise<void>;
@@ -47,9 +60,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     auto_cleanup_temp: true,
   },
   systemInfo: null,
-  presets: DEFAULT_DIRECTORY_PRESETS,
-  activePresetId: "downloads",
-  displayPath: "Default Downloads",
+  displayPath: "No folder selected",
   storageStatus: null,
   storageCheckLoading: false,
   loading: false,
@@ -57,77 +68,97 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   fetchSettings: async () => {
     try {
       const settings = await safeInvoke<AppSettings>("get_settings");
-      const currentDir = settings.download_directory;
-      const matched = get().presets.find((p) => p.path === currentDir);
+      let currentDir = settings.download_directory || "";
+      let resolvedDisplay: string | null = null;
+
+      // Check native Android SAF persisted URI & validity
+      const safBridge = typeof window !== "undefined" ? (window.SafBridge || window.AndroidSaf) : null;
+      if (safBridge?.getPersistedDirectoryUri) {
+        try {
+          const raw = safBridge.getPersistedDirectoryUri();
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.uri && parsed.isValid) {
+            currentDir = parsed.uri;
+            resolvedDisplay = parsed.displayPath || null;
+          } else if (currentDir.startsWith("content://")) {
+            // Revoked or missing permission: clear invalid folder
+            currentDir = "";
+          }
+        } catch (err) {
+          console.warn("[Settings] Failed to inspect native SAF persisted URI:", err);
+        }
+      }
+
+      if (currentDir !== settings.download_directory) {
+        settings.download_directory = currentDir;
+        await safeInvoke("save_settings", { settings });
+      }
+
+      const display = resolvedDisplay || formatStoragePathForDisplay(currentDir);
       set({
         settings,
-        activePresetId: matched ? matched.id : null,
-        displayPath: matched ? matched.label : formatStoragePathForDisplay(currentDir),
+        displayPath: display,
       });
+
       if (currentDir) {
         await get().verifyStorageLocation(currentDir);
+      } else {
+        set({ storageStatus: null, storageCheckLoading: false });
       }
     } catch (e) {
       console.warn("Failed to fetch settings:", e);
     }
   },
 
-  fetchPresets: async () => {
-    try {
-      // 1. Check if SafBridge provides native Android presets
-      const safBridge = typeof window !== "undefined" ? (window as any).SafBridge : null;
-      if (safBridge?.getDirectoryPresets) {
-        try {
-          const raw = safBridge.getDirectoryPresets();
-          const parsed = JSON.parse(raw) as DirectoryPreset[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            set({ presets: parsed });
-            return;
-          }
-        } catch (err) {
-          console.warn("Failed to parse SafBridge presets:", err);
-        }
-      }
-
-      // 2. Fetch from Rust backend
-      const backendPresets = await safeInvoke<DirectoryPreset[]>("get_directory_presets");
-      if (Array.isArray(backendPresets) && backendPresets.length > 0) {
-        set({ presets: backendPresets });
-      }
-    } catch (e) {
-      console.warn("Failed to fetch presets, using defaults:", e);
-      set({ presets: DEFAULT_DIRECTORY_PRESETS });
+  setDownloadDirectory: async (path: string, customDisplay?: string | null) => {
+    if (!path || !path.trim()) {
+      await get().clearDownloadDirectory();
+      return;
     }
-  },
 
-  setDownloadDirectory: async (path: string, presetId?: string | null, customDisplay?: string | null) => {
     const current = get().settings;
-    const updated: AppSettings = { ...current, download_directory: path };
+    const updated: AppSettings = { ...current, download_directory: path.trim() };
     await get().updateSettings(updated);
 
-    const matched =
-      presetId !== undefined
-        ? presetId
-        : get().presets.find((p) => p.path === path)?.id || null;
+    const display = customDisplay || formatStoragePathForDisplay(path);
+    set({ displayPath: display });
 
-    const display = customDisplay || (matched ? get().presets.find(p => p.id === matched)?.label : null) || formatStoragePathForDisplay(path);
-
-    set({ activePresetId: matched, displayPath: display });
-
-    // Live backend connection verification
+    // Live storage verification
     await get().verifyStorageLocation(path);
+  },
+
+  clearDownloadDirectory: async () => {
+    const current = get().settings;
+    const updated: AppSettings = { ...current, download_directory: "" };
+    await get().updateSettings(updated);
+
+    // Clear native Android SAF persisted preference
+    const safBridge = typeof window !== "undefined" ? (window.SafBridge || window.AndroidSaf) : null;
+    if (safBridge?.clearPersistedDirectoryUri) {
+      try {
+        safBridge.clearPersistedDirectoryUri();
+      } catch (e) {
+        console.warn("[Settings] Failed to clear native SAF persisted URI:", e);
+      }
+    }
+
+    set({
+      displayPath: "No folder selected",
+      storageStatus: null,
+      storageCheckLoading: false,
+    });
   },
 
   verifyStorageLocation: async (targetPath?: string): Promise<StorageStatus | null> => {
     const path = targetPath !== undefined ? targetPath : get().settings.download_directory;
-    if (!path) {
+    if (!path || !path.trim()) {
       const emptyStatus: StorageStatus = {
         accessible: false,
         writable: false,
         path: "",
-        display_name: "Default Downloads",
+        display_name: "No folder selected",
         is_saf: false,
-        error: "No storage directory selected",
+        error: null,
       };
       set({ storageStatus: emptyStatus, storageCheckLoading: false });
       return emptyStatus;
@@ -153,19 +184,20 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   pickDirectory: async (): Promise<string | null> => {
-    const safBridge = typeof window !== "undefined" ? (window as any).SafBridge : null;
+    const safBridge = typeof window !== "undefined" ? (window.SafBridge || window.AndroidSaf) : null;
 
     // 1. Android Native SAF Folder Picker
     if (safBridge?.pickDirectory) {
       return new Promise<string | null>((resolve) => {
         const handleDirectorySelected = (event: Event) => {
           window.removeEventListener("localflux-directory-selected", handleDirectorySelected);
-          const ce = event as CustomEvent<{ path?: string; uri?: string; cancelled?: boolean; error?: string }>;
+          window.removeEventListener("safDirectorySelected", handleDirectorySelected);
+          const ce = event as CustomEvent<{ path?: string; displayPath?: string; uri?: string; cancelled?: boolean; error?: string }>;
           if (ce.detail && !ce.detail.cancelled) {
             const raw = ce.detail.uri || ce.detail.path || "";
-            const friendly = ce.detail.path || formatStoragePathForDisplay(raw);
+            const friendly = ce.detail.displayPath || ce.detail.path || formatStoragePathForDisplay(raw);
             if (raw) {
-              get().setDownloadDirectory(raw, null, friendly);
+              get().setDownloadDirectory(raw, friendly);
               resolve(raw);
               return;
             }
@@ -174,10 +206,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         };
 
         window.addEventListener("localflux-directory-selected", handleDirectorySelected);
-        safBridge.pickDirectory();
+        window.addEventListener("safDirectorySelected", handleDirectorySelected);
+        safBridge.pickDirectory?.();
 
         setTimeout(() => {
           window.removeEventListener("localflux-directory-selected", handleDirectorySelected);
+          window.removeEventListener("safDirectorySelected", handleDirectorySelected);
         }, 60000);
       });
     }
@@ -193,7 +227,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         });
 
         if (typeof selected === "string" && selected.trim()) {
-          await get().setDownloadDirectory(selected, null);
+          await get().setDownloadDirectory(selected);
           return selected;
         }
         return null;
@@ -206,7 +240,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     try {
       const selected = await safeInvoke<string | null>("select_download_directory");
       if (selected) {
-        await get().setDownloadDirectory(selected, null);
+        await get().setDownloadDirectory(selected);
         return selected;
       }
     } catch {}

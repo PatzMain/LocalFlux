@@ -27,7 +27,9 @@ declare global {
       canInstallPackages: () => boolean;
       openInstallPermissionSettings: () => void;
       pickDirectory?: () => void;
-      getDirectoryPresets?: () => string;
+      getPersistedDirectoryUri?: () => string;
+      clearPersistedDirectoryUri?: () => boolean;
+      isPermissionValid?: (uri: string) => boolean;
       exportToSaf?: (
         sourceFilePath: string,
         destinationUriOrPath: string,
@@ -43,7 +45,9 @@ declare global {
       canInstallPackages: () => boolean;
       openInstallPermissionSettings: () => void;
       pickDirectory?: () => void;
-      getDirectoryPresets?: () => string;
+      getPersistedDirectoryUri?: () => string;
+      clearPersistedDirectoryUri?: () => boolean;
+      isPermissionValid?: (uri: string) => boolean;
     };
     onApkDownloadProgress?: (
       bytes: number,

@@ -46,8 +46,8 @@ pub struct StorageStatus {
 
 pub fn verify_write_permission(path: &Path) -> Result<(), AppError> {
     let path_str = path.to_string_lossy();
-    if path_str.starts_with("content://") {
-        // Android SAF URI: handled via Android ContentResolver streaming
+    if path_str.trim().is_empty() || path_str.starts_with("content://") {
+        // Empty directory (unconfigured/cleared) or Android SAF URI: handled via Android ContentResolver streaming
         return Ok(());
     }
 
@@ -101,9 +101,9 @@ pub fn verify_storage_accessibility(path_str: &str) -> StorageStatus {
             accessible: false,
             writable: false,
             path: String::new(),
-            display_name: "Default Downloads".to_string(),
+            display_name: "No folder selected".to_string(),
             is_saf: false,
-            error: Some("No directory path specified".to_string()),
+            error: None,
         };
     }
 

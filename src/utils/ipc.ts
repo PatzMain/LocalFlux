@@ -588,7 +588,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         if (raw) return JSON.parse(raw) as T;
       } catch {}
       const defaultSettings: AppSettings = {
-        download_directory: "/storage/emulated/0/Download",
+        download_directory: "",
         max_concurrent_downloads: 1,
         auto_cleanup_temp: true,
       };
@@ -613,40 +613,58 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
     }
 
     case "get_directory_presets": {
-      return [
-        {
-          id: "downloads",
-          label: "Downloads",
-          path: "/storage/emulated/0/Download",
-          sublabel: "Default downloads",
-        },
-        {
-          id: "music",
-          label: "Music",
-          path: "/storage/emulated/0/Music",
-          sublabel: "Audio library",
-        },
-        {
-          id: "movies",
-          label: "Movies",
-          path: "/storage/emulated/0/Movies",
-          sublabel: "Video library",
-        },
-      ] as T;
+      return [] as T;
     }
 
     case "select_download_directory": {
-      return "/storage/emulated/0/Download" as T;
+      return null as T;
     }
 
     case "verify_storage_location": {
-      const targetPath = (args?.path as string) || "/storage/emulated/0/Download";
+      const targetPath = (args?.path as string) || "";
+      if (!targetPath) {
+        return {
+          accessible: false,
+          writable: false,
+          path: "",
+          display_name: "No folder selected",
+          is_saf: false,
+          error: null,
+        } as T;
+      }
       const isSaf = targetPath.startsWith("content://");
+      let displayName = "No folder selected";
+      if (isSaf) {
+        const decoded = decodeURIComponent(targetPath);
+        const treeIdx = decoded.indexOf("/tree/");
+        const docIdx = decoded.indexOf("/document/");
+        const targetSegment = treeIdx !== -1
+          ? decoded.substring(treeIdx + 6)
+          : (docIdx !== -1 ? decoded.substring(docIdx + 10) : decoded);
+
+        if (targetSegment.includes(":")) {
+          const colonIdx = targetSegment.indexOf(":");
+          const volume = targetSegment.substring(0, colonIdx).replace(/^.*\//, "");
+          const relative = targetSegment.substring(colonIdx + 1).replace(/^\/+|\/+$/g, "");
+          const folderName = relative ? relative.substring(relative.lastIndexOf("/") + 1) : "";
+          displayName = volume.toLowerCase() === "primary"
+            ? (folderName ? `/internal/${folderName}` : "/internal")
+            : (folderName ? `/sdcard/${folderName}` : "/sdcard");
+        } else {
+          const name = targetSegment.substring(targetSegment.lastIndexOf("/") + 1).replace(/^\/+|\/+$/g, "");
+          displayName = name ? `/internal/${name}` : "/internal";
+        }
+      } else {
+        const normalized = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+        const folderName = normalized.substring(normalized.lastIndexOf("/") + 1);
+        displayName = folderName ? `/internal/${folderName}` : "/internal";
+      }
+
       return {
         accessible: true,
         writable: true,
         path: targetPath,
-        display_name: isSaf ? "SAF Storage" : (targetPath.split("/").pop() || "Downloads"),
+        display_name: displayName,
         is_saf: isSaf,
         error: null,
       } as T;

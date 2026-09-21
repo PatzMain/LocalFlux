@@ -46,35 +46,55 @@ class SafBridge(
     }
 
     @JavascriptInterface
-    fun getDirectoryPresets(): String {
-        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)?.absolutePath
-            ?: "/storage/emulated/0/Download"
-        val music = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)?.absolutePath
-            ?: "/storage/emulated/0/Music"
-        val movies = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)?.absolutePath
-            ?: "/storage/emulated/0/Movies"
-
-        val array = org.json.JSONArray().apply {
-            put(JSONObject().apply {
-                put("id", "downloads")
-                put("label", "Downloads")
-                put("path", downloads)
-                put("sublabel", "Default downloads")
-            })
-            put(JSONObject().apply {
-                put("id", "music")
-                put("label", "Music")
-                put("path", music)
-                put("sublabel", "Audio library")
-            })
-            put(JSONObject().apply {
-                put("id", "movies")
-                put("label", "Movies")
-                put("path", movies)
-                put("sublabel", "Video library")
-            })
+    fun getPersistedDirectoryUri(): String {
+        val prefs = activity.getSharedPreferences("localflux_saf_prefs", android.content.Context.MODE_PRIVATE)
+        val uriString = prefs.getString("persisted_tree_uri", null)
+        val result = JSONObject()
+        if (uriString != null) {
+            val isValid = isPermissionValid(uriString)
+            if (isValid) {
+                val uri = Uri.parse(uriString)
+                val displayPath = formatDisplayPath(uri)
+                result.put("uri", uriString)
+                result.put("displayPath", displayPath)
+                result.put("isValid", true)
+            } else {
+                prefs.edit().remove("persisted_tree_uri").apply()
+                result.put("uri", JSONObject.NULL)
+                result.put("displayPath", JSONObject.NULL)
+                result.put("isValid", false)
+            }
+        } else {
+            result.put("uri", JSONObject.NULL)
+            result.put("displayPath", JSONObject.NULL)
+            result.put("isValid", false)
         }
-        return array.toString()
+        return result.toString()
+    }
+
+    @JavascriptInterface
+    fun clearPersistedDirectoryUri(): Boolean {
+        return try {
+            val prefs = activity.getSharedPreferences("localflux_saf_prefs", android.content.Context.MODE_PRIVATE)
+            prefs.edit().remove("persisted_tree_uri").apply()
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun isPermissionValid(uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        return try {
+            val targetUri = Uri.parse(uriString)
+            val persisted = activity.contentResolver.persistedUriPermissions
+            persisted.any {
+                it.isWritePermission && (it.uri == targetUri || it.uri.toString() == uriString)
+            }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     @JavascriptInterface
@@ -85,6 +105,7 @@ class SafBridge(
             json.put("accessible", false)
             json.put("writable", false)
             json.put("is_saf", false)
+            json.put("display_name", "No folder selected")
             json.put("error", "No storage path specified")
             return json.toString()
         }
@@ -92,9 +113,7 @@ class SafBridge(
         try {
             if (target.startsWith("content://")) {
                 val uri = Uri.parse(target)
-                val hasPersistedPermission = activity.contentResolver.persistedUriPermissions.any { perm ->
-                    perm.uri == uri && perm.isWritePermission
-                }
+                val hasPersistedPermission = isPermissionValid(target)
                 val docFile = androidx.documentfile.provider.DocumentFile.fromTreeUri(activity, uri)
                 val canWrite = docFile != null && docFile.exists() && docFile.canWrite()
 
@@ -112,10 +131,11 @@ class SafBridge(
                 file.mkdirs()
             }
             val canWrite = file.exists() && file.canWrite()
+            val folderName = file.name.ifEmpty { target }
             json.put("accessible", file.exists())
             json.put("writable", canWrite)
             json.put("is_saf", false)
-            json.put("display_name", file.name.ifEmpty { target })
+            json.put("display_name", if (folderName.startsWith("/")) folderName else "/internal/$folderName")
             json.put("error", if (canWrite) null else "Directory is not writable")
             return json.toString()
         } catch (t: Throwable) {
@@ -140,9 +160,9 @@ class SafBridge(
             val eventScript = """
                 (function() {
                     try {
-                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', {
-                            detail: { path: $pathJs, uri: $uriJs, cancelled: false }
-                        }));
+                        var detailObj = { path: $pathJs, displayPath: $pathJs, uri: $uriJs, cancelled: false };
+                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', { detail: detailObj }));
+                        window.dispatchEvent(new CustomEvent('safDirectorySelected', { detail: detailObj }));
                     } catch (e) {
                         console.error('Error dispatching directory selected event', e);
                     }
@@ -161,9 +181,9 @@ class SafBridge(
             val eventScript = """
                 (function() {
                     try {
-                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', {
-                            detail: { cancelled: true, error: $errorJs }
-                        }));
+                        var detailObj = { cancelled: true, error: $errorJs };
+                        window.dispatchEvent(new CustomEvent('localflux-directory-selected', { detail: detailObj }));
+                        window.dispatchEvent(new CustomEvent('safDirectorySelected', { detail: detailObj }));
                     } catch (e) {
                         console.error('Error dispatching directory cancelled event', e);
                     }
@@ -173,22 +193,23 @@ class SafBridge(
         }
     }
 
-    private fun formatDisplayPath(uri: Uri): String {
-        val path = uri.path ?: uri.toString()
+    fun formatDisplayPath(uri: Uri): String {
+        val path = uri.path ?: return uri.toString()
         val decoded = Uri.decode(path)
-        if (decoded.contains("primary:")) {
-            val sub = decoded.substringAfter("primary:").trim('/')
-            return if (sub.isEmpty()) "Internal Storage" else "Internal Storage > $sub"
-        }
-        if (decoded.contains(":")) {
+        return if (decoded.contains(":")) {
             val parts = decoded.split(":")
-            if (parts.size >= 2) {
-                val volume = parts[0].substringAfterLast('/')
-                val sub = parts[1].trim('/')
-                return if (sub.isEmpty()) volume else "$volume > $sub"
+            val volume = parts[0].substringAfterLast("/")
+            val relative = if (parts.size > 1) parts[1].trim('/') else ""
+            val folderName = if (relative.isNotEmpty()) relative.substringAfterLast('/') else ""
+            if (volume.equals("primary", ignoreCase = true)) {
+                if (folderName.isEmpty()) "/internal" else "/internal/$folderName"
+            } else {
+                if (folderName.isEmpty()) "/sdcard" else "/sdcard/$folderName"
             }
+        } else {
+            val name = decoded.substringAfterLast('/').trim('/')
+            if (name.isEmpty()) "/internal" else "/internal/$name"
         }
-        return decoded.substringAfterLast('/').ifEmpty { uri.toString() }
     }
 
     @JavascriptInterface

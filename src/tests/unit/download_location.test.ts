@@ -1,49 +1,55 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { DEFAULT_DIRECTORY_PRESETS, DownloadRequest } from "../../types";
+import { DownloadRequest } from "../../types";
 import { useSettingsStore } from "../../stores/settingsStore";
 
-describe("Custom Download Location & SAF Presets", () => {
+describe("Custom Download Location & Pure SAF System", () => {
   beforeEach(() => {
-    // Reset store state
+    // Reset store state to initial unselected state
     useSettingsStore.setState({
       settings: {
-        download_directory: "/storage/emulated/0/Download",
+        download_directory: "",
         max_concurrent_downloads: 1,
         auto_cleanup_temp: true,
       },
-      presets: DEFAULT_DIRECTORY_PRESETS,
-      activePresetId: "downloads",
+      displayPath: "No folder selected",
+      storageStatus: null,
+      storageCheckLoading: false,
     });
   });
 
-  it("provides standard Android storage presets", () => {
-    expect(DEFAULT_DIRECTORY_PRESETS).toHaveLength(3);
-    const ids = DEFAULT_DIRECTORY_PRESETS.map((p) => p.id);
-    expect(ids).toContain("downloads");
-    expect(ids).toContain("music");
-    expect(ids).toContain("movies");
-
-    const musicPreset = DEFAULT_DIRECTORY_PRESETS.find((p) => p.id === "music");
-    expect(musicPreset?.path).toBe("/storage/emulated/0/Music");
-    expect(musicPreset?.sublabel).toBe("Audio library");
+  it("starts in unselected state with No folder selected", () => {
+    const store = useSettingsStore.getState();
+    expect(store.settings.download_directory).toBe("");
+    expect(store.displayPath).toBe("No folder selected");
+    expect(store.storageStatus).toBeNull();
   });
 
-  it("updates active download directory and active preset in settingsStore", async () => {
+  it("updates active download directory and formats display path correctly", async () => {
     const store = useSettingsStore.getState();
-    expect(store.settings.download_directory).toBe("/storage/emulated/0/Download");
-    expect(store.activePresetId).toBe("downloads");
 
-    // Switch to Music preset
-    await store.setDownloadDirectory("/storage/emulated/0/Music", "music");
-    const updated = useSettingsStore.getState();
-    expect(updated.settings.download_directory).toBe("/storage/emulated/0/Music");
-    expect(updated.activePresetId).toBe("music");
+    // Select an internal storage directory
+    await store.setDownloadDirectory("/storage/emulated/0/Music");
+    let state = useSettingsStore.getState();
+    expect(state.settings.download_directory).toBe("/storage/emulated/0/Music");
+    expect(state.displayPath).toBe("/internal/Music");
 
-    // Switch to custom SAF path
-    await store.setDownloadDirectory("/storage/emulated/0/Podcasts", null);
-    const custom = useSettingsStore.getState();
-    expect(custom.settings.download_directory).toBe("/storage/emulated/0/Podcasts");
-    expect(custom.activePresetId).toBeNull();
+    // Select an SD card SAF tree URI
+    await store.setDownloadDirectory("content://com.android.externalstorage.documents/tree/9876-5432%3APodcasts");
+    state = useSettingsStore.getState();
+    expect(state.settings.download_directory).toBe("content://com.android.externalstorage.documents/tree/9876-5432%3APodcasts");
+    expect(state.displayPath).toBe("/sdcard/Podcasts");
+  });
+
+  it("clears download directory and resets to No folder selected", async () => {
+    const store = useSettingsStore.getState();
+    await store.setDownloadDirectory("content://com.android.externalstorage.documents/tree/primary%3ADownload");
+    expect(useSettingsStore.getState().settings.download_directory).toBeTruthy();
+
+    await store.clearDownloadDirectory();
+    const cleared = useSettingsStore.getState();
+    expect(cleared.settings.download_directory).toBe("");
+    expect(cleared.displayPath).toBe("No folder selected");
+    expect(cleared.storageStatus).toBeNull();
   });
 
   it("supports per-download output_dir override in DownloadRequest", () => {
@@ -98,11 +104,11 @@ describe("Custom Download Location & SAF Presets", () => {
   it("handles SAF content:// URIs in verifyStorageLocation and marks is_saf true", async () => {
     const store = useSettingsStore.getState();
     const safUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic";
-    await store.setDownloadDirectory(safUri, null, "Internal Storage > Music");
+    await store.setDownloadDirectory(safUri);
 
     const state = useSettingsStore.getState();
     expect(state.settings.download_directory).toBe(safUri);
-    expect(state.displayPath).toBe("Internal Storage > Music");
+    expect(state.displayPath).toBe("/internal/Music");
     expect(state.storageStatus?.is_saf).toBe(true);
     expect(state.storageStatus?.writable).toBe(true);
   });

@@ -9,6 +9,8 @@ import {
   FileVideo,
   Folder,
   FolderOpen,
+  FolderCheck,
+  Trash2,
   Loader2,
   Sparkles,
   X,
@@ -20,7 +22,7 @@ import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
 import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } from "../../types";
 import { useDownloadStore } from "../../stores/downloadStore";
-import { useSettingsStore, formatStoragePathForDisplay } from "../../stores/settingsStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { SpotifyTracklist } from "./SpotifyTracklist";
 
 export interface ConverterViewProps {
@@ -33,14 +35,12 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   const { startDownload, enqueueBatch } = useDownloadStore();
   const {
     settings,
-    presets,
     displayPath,
     storageStatus,
     storageCheckLoading,
     fetchSettings,
-    fetchPresets,
-    setDownloadDirectory,
     pickDirectory,
+    clearDownloadDirectory,
   } = useSettingsStore();
 
   const [url, setUrl] = useState("");
@@ -54,8 +54,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
 
   useEffect(() => {
     fetchSettings();
-    fetchPresets();
-  }, [fetchSettings, fetchPresets]);
+  }, [fetchSettings]);
 
   const handleBrowseDir = async () => {
     await pickDirectory();
@@ -113,6 +112,12 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
 
   const handleDownload = async () => {
     if (!url.trim() || !detectedProvider) return;
+    if (!settings.download_directory) {
+      setError("Please select a destination folder first");
+      handleBrowseDir();
+      return;
+    }
+
     setDownloading(true);
     setError(null);
 
@@ -151,6 +156,13 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
 
   const handleEnqueueSpotify = async (selectedTracks: TrackItem[]) => {
     if (selectedTracks.length === 0) return;
+
+    if (!settings.download_directory) {
+      setError("Please select a destination folder first");
+      handleBrowseDir();
+      return;
+    }
+
     setDownloading(true);
     setError(null);
 
@@ -184,6 +196,12 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   };
 
   const handleDownloadSingleSpotify = async (track: TrackItem) => {
+    if (!settings.download_directory) {
+      setError("Please select a destination folder first");
+      handleBrowseDir();
+      return;
+    }
+
     try {
       await startDownload({
         url: `https://open.spotify.com/track/${track.id}`,
@@ -431,88 +449,93 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
             </div>
           </div>
 
-          {/* Storage Directory Selector */}
-          <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+          {/* Storage Destination Card (Catalyst-Mobile SAF style) */}
+          <div className="space-y-2 pt-2 border-t border-white/[0.08]">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Folder className="size-3.5 text-sky-400" />
                 <span>Destination Folder</span>
               </label>
-              <button
-                type="button"
-                onClick={handleBrowseDir}
-                className="text-xs font-medium text-sky-400 hover:text-sky-300 flex items-center gap-1 py-1 px-2 rounded-lg hover:bg-white/[0.05] transition min-h-[36px]"
-              >
-                <FolderOpen className="size-3.5" />
-                <span>Browse...</span>
-              </button>
-            </div>
-
-            {/* Storage Presets */}
-            <div className="grid grid-cols-3 gap-2">
-              {presets.map((preset) => {
-                const isSelected = settings.download_directory === preset.path;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setDownloadDirectory(preset.path, preset.id)}
-                    className={`text-xs py-2 px-2 rounded-xl border text-center transition-all duration-150 flex items-center justify-center gap-1 font-medium select-none min-h-[40px] active:scale-95 ${
-                      isSelected
-                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-sm"
-                        : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {isSelected && <Check className="size-3 text-sky-400 shrink-0" />}
-                    <span className="truncate">{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Current Active Path Pill & Live Backend Connection Badge */}
-            <div
-              className="bg-slate-950/90 border border-white/[0.08] rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-300 shadow-inner flex items-center justify-between gap-2"
-              title={settings.download_directory || "Default Storage"}
-            >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <Folder className="size-3.5 text-slate-500 shrink-0" />
-                <span className="truncate">
-                  {displayPath || formatStoragePathForDisplay(settings.download_directory)}
-                </span>
-              </div>
-
-              {/* Connection Status Badge */}
-              <div className="shrink-0 flex items-center gap-1.5 font-sans">
+              <div className="flex items-center gap-1.5 font-sans">
                 {storageCheckLoading ? (
                   <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
                     <Loader2 className="size-3 animate-spin" />
                     <span>Verifying</span>
                   </span>
-                ) : storageStatus?.writable ? (
+                ) : settings.download_directory && storageStatus?.writable ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                     <Check className="size-3" />
                     <span>Connected</span>
                   </span>
-                ) : storageStatus && !storageStatus.writable ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full">
-                      <AlertCircle className="size-3" />
-                      <span>Permission Needed</span>
-                    </span>
+                ) : settings.download_directory && storageStatus && !storageStatus.writable ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full">
+                    <AlertCircle className="size-3" />
+                    <span>Permission Needed</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-full">
+                    <span>Not Selected</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/[0.08] space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                    Boolean(settings.download_directory)
+                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
+                      : "bg-white/[0.04] border-white/10 text-slate-500"
+                  }`}
+                >
+                  {Boolean(settings.download_directory) ? (
+                    <FolderCheck className="size-4" />
+                  ) : (
+                    <FolderOpen className="size-4" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span
+                    className="font-mono text-xs text-slate-200 block truncate"
+                    title={settings.download_directory || "No folder selected"}
+                  >
+                    {displayPath || "No folder selected"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {Boolean(settings.download_directory) ? (
+                  <>
                     <button
                       type="button"
                       onClick={handleBrowseDir}
-                      className="text-[11px] text-sky-400 hover:text-sky-300 underline font-semibold"
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-200 rounded-xl font-semibold text-xs transition min-h-[40px] active:scale-[0.98]"
                     >
-                      Grant
+                      <FolderOpen className="size-3.5 text-sky-400" />
+                      <span>Change Folder</span>
                     </button>
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => clearDownloadDirectory()}
+                      aria-label="Clear Destination Folder"
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl font-semibold text-xs transition min-h-[40px] active:scale-[0.98]"
+                      title="Clear Destination Folder"
+                    >
+                      <Trash2 className="size-3.5 text-rose-400" />
+                      <span>Clear</span>
+                    </button>
+                  </>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-white/[0.05] border border-white/10 px-2 py-0.5 rounded-full">
-                    <Check className="size-3" />
-                    <span>Ready</span>
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handleBrowseDir}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 text-white bg-sky-600 hover:bg-sky-500 border border-sky-400/30 rounded-xl font-semibold text-xs transition min-h-[42px] shadow-sm active:scale-[0.98]"
+                  >
+                    <FolderOpen className="size-4" />
+                    <span>Select Folder</span>
+                  </button>
                 )}
               </div>
             </div>

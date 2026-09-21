@@ -6,7 +6,7 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 - No media uploaded to any server.
 - No remote conversion service.
 - All extraction, conversion, temporary scratch storage, and final output files happen locally on device.
-- Final files saved via Android Storage Access Framework (SAF) / user-selected Downloads directory, with full support for removable SD card tree URIs and user-friendly directory labels.
+- Final files saved strictly via user-chosen storage through Android Storage Access Framework (SAF) (all hardcoded presets removed), formatted as `/internal/{folder}` or `/sdcard/{folder}`, with full SD card support, persistable permissions, and active validity checks.
 - Universal mobile media playback: Enforced H.264/AAC transcoding with ffmpeg `+faststart` (moov atom upfront) and container header validation for flawless playback in Android Gallery, Google Photos, and VLC.
 - Never embeds API keys, tokens, or credentials.
 
@@ -23,10 +23,10 @@ src/
     index.ts            # DownloadJob, JobStatus, MediaInfo, FormatInfo, AppSettings, StorageStatus
     scripts.d.ts        # Declarations for release pipeline scripts
   features/
-    converter/          # URL input, auto-detection, preview, SpotifyTracklist (collection tracklist, SpotSaver search filter, SpotMate 1-click download), format/quality controls, auto-persistent save location & live backend storage connection pill
+    converter/          # URL input, auto-detection, preview, SpotifyTracklist, format/quality controls, user-selected Catalyst-Mobile destination card with Select/Change/Clear actions & live verification
     downloads/          # Active downloads queue with progress, speed, ETA, cancel, throttled sequential batch queue execution
     history/            # Download history with open/remove/clear
-    settings/           # Storage directory (SAF folder picker + presets + live connection badge), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
+    settings/           # Storage destination (Catalyst-Mobile SAF folder card + permission validator + clear action), concurrency, diagnostics, emergency cleanup, SettingsAppUpdateCard
     updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
@@ -39,7 +39,7 @@ src/
     layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)
   stores/
     downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
-    settingsStore.ts    # Settings store with presets, custom path, SAF directory picker, storageStatus live verification & auto-persistence
+    settingsStore.ts    # Settings store for user-chosen storage without presets, /internal/{folder} and /sdcard/{folder} display formatting, native SAF synchronization, and live storage verification
   utils/
     formatters.ts       # Duration, bytes, date formatting
     ipc.ts              # Resilient IPC abstraction (Tauri native bridge, direct Android callback bus, DOM events, and browser dev simulation)
@@ -63,10 +63,10 @@ src-tauri/
   binaries/             # Architectural documentation and location for Android/desktop native binaries
   gen/android/
     app/src/main/java/com/localflux/app/
-      MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, ACTION_OPEN_DOCUMENT_TREE launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
+      MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, modern ActivityResultContracts.OpenDocumentTree launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
       DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
-      SafBridge.kt                    # SAF directory picker, storage presets, verifyStorageLocation, S3 strip rule (AndroidSaf alias), and FileProvider installer
+      SafBridge.kt                    # Catalyst-Mobile SAF bridge: pickDirectory, getPersistedDirectoryUri, clearPersistedDirectoryUri, isPermissionValid, verifyStorageLocation, clean /internal and /sdcard path format, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
     app/localflux-release.jks         # Integrated Gradle release keystore
