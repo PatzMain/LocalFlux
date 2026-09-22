@@ -322,13 +322,15 @@ class DownloaderBridge(
                                 val convertedFile = File(cacheDir, "${candidate.nameWithoutExtension}_converted.$targetExt")
                                 try {
                                     val cmd = if (format.equals("mp3", ignoreCase = true)) {
-                                        arrayOf("-y", "-i", candidate.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", convertedFile.absolutePath)
+                                        listOf("-y", "-i", candidate.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", convertedFile.absolutePath)
                                     } else {
-                                        arrayOf("-y", "-i", candidate.absolutePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", convertedFile.absolutePath)
+                                        listOf("-y", "-i", candidate.absolutePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", convertedFile.absolutePath)
                                     }
-                                    com.yausername.ffmpeg.FFmpeg.getInstance().execute(cmd)
-                                    if (convertedFile.exists() && convertedFile.length() > 0L) {
+                                    val transcodeOk = runFFmpeg(cmd)
+                                    if (transcodeOk && convertedFile.exists() && convertedFile.length() > 0L) {
                                         fileMatch = convertedFile
+                                    } else if (candidate.extension.equals(targetExt, ignoreCase = true)) {
+                                        fileMatch = candidate
                                     }
                                 } catch (ffEx: Throwable) {
                                     android.util.Log.w("LocalFlux", "FFmpeg fallback transcode failed: ${ffEx.message}", ffEx)
@@ -727,6 +729,31 @@ class DownloaderBridge(
                 isId3 || isSync
             }
         } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun runFFmpeg(args: List<String>): Boolean {
+        return try {
+            val nativeLibDir = context.applicationInfo.nativeLibraryDir
+            val ffmpegBin = File(nativeLibDir, "libffmpeg.so")
+            if (!ffmpegBin.exists()) {
+                android.util.Log.w("LocalFlux", "libffmpeg.so not found at ${ffmpegBin.absolutePath}")
+                return false
+            }
+            val cmd = ArrayList<String>()
+            cmd.add(ffmpegBin.absolutePath)
+            cmd.addAll(args)
+            val pb = ProcessBuilder(cmd)
+            val env = pb.environment()
+            val existingLd = env["LD_LIBRARY_PATH"] ?: ""
+            env["LD_LIBRARY_PATH"] = if (existingLd.isNotEmpty()) "$nativeLibDir:$existingLd" else nativeLibDir
+            pb.redirectErrorStream(true)
+            val proc = pb.start()
+            val exitCode = proc.waitFor()
+            exitCode == 0
+        } catch (t: Throwable) {
+            android.util.Log.w("LocalFlux", "runFFmpeg failed: ${t.message}", t)
             false
         }
     }
