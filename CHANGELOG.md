@@ -4,9 +4,10 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.1] - 2026-09-22
+## [0.3.2] - 2026-09-22
 
 ### Fixed
+- **Android FFmpeg Execution via ProcessBuilder**: Fixed native execution of bundled `libffmpeg.so` using `ProcessBuilder` with configured `LD_LIBRARY_PATH` in `DownloaderBridge.kt`, enabling reliable on-device fallback remuxing and transcoding for non-standard media streams.
 - **Twitter/X SAF Storage Location & File Naming**: Resolved document creation failure in Android Storage Access Framework (`DocumentsContract.createDocument`) caused by invalid FAT32/SAF filename characters (`:`, `"`, `/`) in tweet captions. Twitter/X downloads now enforce safe `Twitter_@{author}_{statusId}.ext` (or `Twitter_{statusId}.ext`) filenames with character sanitization.
 - **Frontend Storage Location Verification**: Hardened `verify_storage_location` in IPC to recognize both `SafBridge` and `AndroidSaf` aliases without falling back to dev-mock endpoints or throwing `TypeError: Failed to fetch` on mobile devices. Softened SAF permission validation to prevent valid persisted folder URIs from being aggressively cleared.
 - **TikTok Vertical Format & Pre-Muxed Streams**: Fixed `"Produced media file not found"` by updating the format selector to use `-S "res:1080,ext:mp4:m4a"` with `bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best` fallback, eliminating height-filter rejection on vertical 9:16 (1080x1920) videos.
