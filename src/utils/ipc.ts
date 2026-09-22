@@ -407,6 +407,46 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         } as T;
       }
 
+      // Twitter / X mock
+      if (url.includes("twitter.com") || url.includes("x.com") || url.includes("t.co")) {
+        const sMatch = url.match(/\/status(?:es)?\/(\d{5,25})/i);
+        const statusId = sMatch ? sMatch[1] : "media";
+        return {
+          url,
+          title: `Twitter/X Post (${statusId})`,
+          author: "Twitter Creator",
+          thumbnail: "https://images.unsplash.com/photo-1611605698335-8b1569810432?w=480&q=80",
+          duration: 45,
+          provider: "twitter_x",
+          formats: [
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080p", vcodec: "h264", acodec: "aac", filesize: 15000000 },
+            { format_id: "720-mp4", ext: "mp4", resolution: "720p", vcodec: "h264", acodec: "aac", filesize: 8000000 },
+            { format_id: "best-mp3", ext: "mp3", vcodec: "none", acodec: "mp3", filesize: 2000000 },
+          ],
+          description: "Twitter/X media post",
+        } as T;
+      }
+
+      // TikTok mock
+      if (url.includes("tiktok.com")) {
+        const tMatch = url.match(/\/(?:video|t|v)\/(\d{5,25})/i);
+        const videoId = tMatch ? tMatch[1] : "video";
+        return {
+          url,
+          title: `TikTok Video (${videoId})`,
+          author: "TikTok Creator",
+          thumbnail: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=480&q=80",
+          duration: 30,
+          provider: "tiktok",
+          formats: [
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080p", vcodec: "h264", acodec: "aac", filesize: 20000000 },
+            { format_id: "720-mp4", ext: "mp4", resolution: "720p", vcodec: "h264", acodec: "aac", filesize: 10000000 },
+            { format_id: "best-mp3", ext: "mp3", vcodec: "none", acodec: "mp3", filesize: 1500000 },
+          ],
+          description: "TikTok video",
+        } as T;
+      }
+
       // YouTube or generic media mock
       const isYt = url.includes("youtu");
       const vMatch = url.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || url.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/) || url.match(/shorts\/([a-zA-Z0-9_-]{11})/);

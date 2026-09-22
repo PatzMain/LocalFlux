@@ -11,9 +11,9 @@ export class ProviderRegistry {
   constructor() {
     this.register(new YouTubeProvider());
     this.register(new SpotifyProvider());
-    this.register(new DirectMediaProvider());
     this.register(new TwitterXProvider());
     this.register(new TikTokProvider());
+    this.register(new DirectMediaProvider());
   }
 
   register(provider: MediaProvider): void {

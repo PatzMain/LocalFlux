@@ -244,6 +244,44 @@ class DevBackendService {
       };
     }
 
+    // Twitter / X detection
+    if (trimmed.includes('twitter.com') || trimmed.includes('x.com') || trimmed.includes('t.co')) {
+      const match = trimmed.match(/\/status(?:es)?\/(\d{5,25})/i);
+      const statusId = match ? match[1] : 'media';
+      return {
+        url: trimmed,
+        title: `Twitter/X Post (${statusId})`,
+        thumbnail: 'https://images.unsplash.com/photo-1611605698335-8b1569810432?w=480&q=80',
+        duration: 45,
+        provider: 'twitter_x',
+        formats: [
+          { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 15000000 },
+          { format_id: '720-mp4', ext: 'mp4', resolution: '720p', filesize: 8000000 },
+          { format_id: 'best-mp3', ext: 'mp3', filesize: 2000000 },
+        ],
+        description: 'Twitter/X Media (Dev Resolution)',
+      };
+    }
+
+    // TikTok detection
+    if (trimmed.includes('tiktok.com')) {
+      const match = trimmed.match(/\/(?:video|t|v)\/(\d{5,25})/i);
+      const videoId = match ? match[1] : 'video';
+      return {
+        url: trimmed,
+        title: `TikTok Video (${videoId})`,
+        thumbnail: 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=480&q=80',
+        duration: 30,
+        provider: 'tiktok',
+        formats: [
+          { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 20000000 },
+          { format_id: '720-mp4', ext: 'mp4', resolution: '720p', filesize: 10000000 },
+          { format_id: 'best-mp3', ext: 'mp3', filesize: 1500000 },
+        ],
+        description: 'TikTok Video (Dev Resolution)',
+      };
+    }
+
     // Direct Media
     try {
       const headRes = await fetch(trimmed, { method: 'HEAD' });

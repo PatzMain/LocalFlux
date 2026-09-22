@@ -9,6 +9,7 @@ import { DownloadResult, MediaProvider } from "../types";
  * - https://twitter.com/username/status/1234567890123456789
  * - https://x.com/username/status/1234567890123456789
  * - https://mobile.twitter.com/username/status/1234567890123456789
+ * - https://twitter.com/i/web/status/1234567890123456789
  * - https://twitter.com/username/status/1234567890123456789/photo/1
  * - https://twitter.com/username/status/1234567890123456789?s=46
  */
@@ -23,18 +24,40 @@ export function extractTwitterStatusId(urlStr: string): string | null {
 }
 
 /**
+ * Checks whether the URL targets a Twitter/X post (or shortened post link) rather than
+ * a profile, search, or home feed page.
+ */
+export function isTwitterStatusUrl(urlStr: string): boolean {
+  const trimmed = urlStr.trim();
+  if (!trimmed) return false;
+
+  // Short link on t.co
+  if (/^https?:\/\/(?:www\.)?t\.co\/[a-zA-Z0-9]+/i.test(trimmed)) {
+    return true;
+  }
+
+  return /\/status(?:es)?\/\d{5,25}/i.test(trimmed);
+}
+
+/**
  * Normalizes a Twitter/X status URL to its canonical form.
  * Returns null when the URL does not point at a status (e.g. profile pages).
  */
 export function normalizeTwitterUrl(urlStr: string): string | null {
   const statusId = extractTwitterStatusId(urlStr);
-  if (!statusId) return null;
+  if (!statusId) {
+    const trimmed = urlStr.trim();
+    if (/^https?:\/\/(?:www\.)?t\.co\/[a-zA-Z0-9]+/i.test(trimmed)) {
+      return trimmed;
+    }
+    return null;
+  }
   return `https://twitter.com/i/web/status/${statusId}`;
 }
 
 /**
  * Resolves Twitter/X metadata via the public oEmbed endpoint.
- * Returns null when the endpoint is unreachable or the status has no media.
+ * Always sends twitter.com URLs as publish.twitter.com does not support x.com.
  */
 async function fetchTwitterOEmbed(
   statusUrl: string,
@@ -43,7 +66,10 @@ async function fetchTwitterOEmbed(
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(statusUrl)}`;
+
+    // Enforce twitter.com domain for publish.twitter.com compatibility
+    const safeUrl = statusUrl.replace(/^https?:\/\/(?:www\.)?x\.com/i, "https://twitter.com");
+    const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(safeUrl)}`;
     const res = await fetch(oembedUrl, { signal: controller.signal });
     clearTimeout(timeoutId);
 
@@ -56,7 +82,6 @@ async function fetchTwitterOEmbed(
         ? data.author_name
         : undefined;
 
-    // oEmbed does not expose media thumbnails; return null so callers can fall back.
     return { title: data.title, author, thumbnail: undefined };
   } catch (err) {
     console.warn("[TwitterXProvider] oEmbed fetch failed:", err);
@@ -82,20 +107,39 @@ export class TwitterXProvider implements MediaProvider {
 
   async resolve(url: string): Promise<MediaInfo> {
     const trimmed = url.trim();
-    const statusId = extractTwitterStatusId(trimmed);
 
-    if (!statusId) {
-      // Non-status URLs (profiles, search, etc.) cannot be resolved client-side.
-      // Delegate to the backend which can surface a structured error.
-      return await safeInvoke<MediaInfo>("resolve_media", { url: trimmed });
+    if (!isTwitterStatusUrl(trimmed)) {
+      throw new Error("URL does not point to a specific Twitter/X post (e.g. user profile or feed URL)");
     }
 
-    const canonicalUrl = `https://twitter.com/i/web/status/${statusId}`;
+    const statusId = extractTwitterStatusId(trimmed);
+
+    // If status ID cannot be parsed directly (e.g. t.co shortened link), delegate to backend
+    if (!statusId) {
+      try {
+        const backendInfo = await safeInvoke<MediaInfo>("resolve_media", { url: trimmed });
+        if (backendInfo && backendInfo.url) {
+          return {
+            ...backendInfo,
+            provider: "twitter_x",
+            formats: backendInfo.formats?.length ? backendInfo.formats : [
+              { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
+              { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+              { format_id: "best-mp3", ext: "mp3" },
+            ],
+          };
+        }
+      } catch (err) {
+        console.warn("[TwitterXProvider] Backend resolution of short URL failed:", err);
+      }
+    }
+
+    const canonicalUrl = statusId ? `https://twitter.com/i/web/status/${statusId}` : trimmed;
 
     // 1. Client-side oEmbed resolution (public endpoint, CORS enabled)
     const oembed = await fetchTwitterOEmbed(canonicalUrl);
 
-    // 2. Fallback to native IPC (Rust Tauri backend or Node dev-backend)
+    // 2. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
     try {
       const ipcInfo = await safeInvoke<MediaInfo>("resolve_media", {
         url: canonicalUrl,
@@ -103,8 +147,14 @@ export class TwitterXProvider implements MediaProvider {
       if (ipcInfo && ipcInfo.title && ipcInfo.title !== "Twitter/X Media") {
         return {
           ...ipcInfo,
+          provider: "twitter_x",
           title: oembed?.title || ipcInfo.title,
           author: oembed?.author || ipcInfo.author,
+          formats: ipcInfo.formats?.length ? ipcInfo.formats : [
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
+            { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+            { format_id: "best-mp3", ext: "mp3" },
+          ],
         };
       }
     } catch (err) {
@@ -115,7 +165,7 @@ export class TwitterXProvider implements MediaProvider {
     return {
       url: canonicalUrl,
       provider: "twitter_x",
-      title: oembed?.title || `Twitter/X Post (${statusId})`,
+      title: oembed?.title || (statusId ? `Twitter/X Post (${statusId})` : "Twitter/X Post"),
       author: oembed?.author,
       thumbnail: oembed?.thumbnail,
       formats: [

@@ -8,7 +8,7 @@ import { DownloadResult, MediaProvider } from "../types";
  * Supported shapes:
  * - https://www.tiktok.com/@username/video/7301234567890123456
  * - https://www.tiktok.com/@username/t/7301234567890123456
- * - https://vm.tiktok.com/ZMabcdef/ (short link, no numeric ID)
+ * - https://vm.tiktok.com/ZMabcdef/ (short link, redirects to numeric ID)
  * - https://m.tiktok.com/v/7301234567890123456.html
  */
 export function extractTikTokVideoId(urlStr: string): string | null {
@@ -16,20 +16,36 @@ export function extractTikTokVideoId(urlStr: string): string | null {
   if (!trimmed) return null;
 
   // /video/<id> or /t/<id>
-  const videoMatch = trimmed.match(/\/(?:video|t)\/(\\d{5,25})/);
+  const videoMatch = trimmed.match(/\/(?:video|t)\/(\d{5,25})/);
   if (videoMatch && videoMatch[1]) return videoMatch[1];
 
-  // m.tiktok.com/v/<id>.html
-  const mobileMatch = trimmed.match(/\/v\\/(\\d{5,25})/);
+  // m.tiktok.com/v/<id>.html or /v/<id>
+  const mobileMatch = trimmed.match(/\/v\/(\d{5,25})/);
   if (mobileMatch && mobileMatch[1]) return mobileMatch[1];
 
   return null;
 }
 
 /**
+ * Checks whether the URL targets a TikTok video (or video short link) rather than
+ * a profile, search, or home feed page.
+ */
+export function isTikTokVideoUrl(urlStr: string): boolean {
+  const trimmed = urlStr.trim();
+  if (!trimmed) return false;
+
+  // Short links (vm.tiktok.com / vt.tiktok.com)
+  if (/^https?:\/\/(?:vm|vt)\.tiktok\.com\/[a-zA-Z0-9_-]+/i.test(trimmed)) {
+    return true;
+  }
+
+  // Direct video paths
+  return /\/(?:video|t|v)\/\d{5,25}/i.test(trimmed);
+}
+
+/**
  * Normalizes a TikTok video URL to its canonical form.
- * Short links (vm.tiktok.com) are returned as-is since they require a redirect
- * to resolve the numeric video ID.
+ * Short links (vm.tiktok.com) are returned as-is until backend or redirect resolution.
  */
 export function normalizeTikTokUrl(urlStr: string): string {
   const trimmed = urlStr.trim();
@@ -93,13 +109,18 @@ export class TikTokProvider implements MediaProvider {
 
   async resolve(url: string): Promise<MediaInfo> {
     const trimmed = url.trim();
+
+    if (!isTikTokVideoUrl(trimmed)) {
+      throw new Error("URL does not point to a specific TikTok video (e.g. user profile or feed URL)");
+    }
+
     const videoId = extractTikTokVideoId(trimmed);
     const canonicalUrl = normalizeTikTokUrl(trimmed);
 
     // 1. Client-side oEmbed resolution (public endpoint, CORS enabled)
     const oembed = await fetchTikTokOEmbed(canonicalUrl);
 
-    // 2. Fallback to native IPC (Rust Tauri backend or Node dev-backend)
+    // 2. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
     try {
       const ipcInfo = await safeInvoke<MediaInfo>("resolve_media", {
         url: canonicalUrl,
@@ -107,9 +128,15 @@ export class TikTokProvider implements MediaProvider {
       if (ipcInfo && ipcInfo.title && ipcInfo.title !== "TikTok Media") {
         return {
           ...ipcInfo,
+          provider: "tiktok",
           title: oembed?.title || ipcInfo.title,
           author: oembed?.author || ipcInfo.author,
           thumbnail: oembed?.thumbnail || ipcInfo.thumbnail,
+          formats: ipcInfo.formats?.length ? ipcInfo.formats : [
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
+            { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+            { format_id: "best-mp3", ext: "mp3" },
+          ],
         };
       }
     } catch (err) {

@@ -14,7 +14,7 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 - **Aesthetic**: Tactile Cyber-Minimalism with deep OLED obsidian (`#030712`), subtle frosted borders (`border-white/10`), restrained electric cyan accents (`#06b6d4`), and clean monospace typography (`font-mono tabular-nums`).
 - **Adaptive Layout**: Responsive grid supporting mobile phones (`<640px`) through desktops (`>1024px`). Mobile displays use an ergonomic thumb-zone bottom navigation dock (`Navigation.tsx`); desktops and tablets use inline top-bar navigation pills (`Header.tsx`).
 - **Tactile Micro-interactions**: Buttons feature haptic-like active scale (`active:scale-[0.98]`), accessible touch targets ($\ge 44\times 44$px), and iOS/Android zoom-prevention input font sizing (`text-base sm:text-sm`).
-- **Brand SVG Assets**: Official vector icons for YouTube, Spotify, and direct media sources in `BrandIcons.tsx`.
+- **Brand SVG Assets**: Official vector icons for YouTube, Spotify, Twitter/X, TikTok, and direct media sources in `BrandIcons.tsx`.
 
 ## Architecture & Codebase Structure
 ```text
@@ -30,9 +30,11 @@ src/
     updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
-    registry.ts         # ProviderRegistry (youtube, spotify, direct)
+    registry.ts         # ProviderRegistry (youtube, spotify, twitter_x, tiktok, direct)
     youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
     spotify/            # Spotify adapter (spotify: URI normalizer, SpotSaver API metadata resolver, oEmbed fallback, album/playlist tracklist mapping, MP3 audio-only enforcement)
+    twitter/            # Twitter/X adapter (x.com, twitter.com, t.co support, status ID extractor, publish.twitter.com compatibility, and MP3/MP4 format generation)
+    tiktok/             # TikTok adapter (video path validator, regex ID extractor, vm.tiktok.com and vt.tiktok.com support, and MP3/MP4 format generation)
     direct/             # Direct audio/video URLs
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
@@ -52,7 +54,7 @@ src-tauri/
   icons/                # Platform icons (transparent background, electric cyan/indigo flux vortex emblem: desktop PNGs, ICO, ICNS, iOS, and Android mipmaps)
   src/
     commands/           # Tauri commands: download (per-job output_dir, direct spotify_dl routing), media, storage (presets, verify_storage_location), system, updater
-    providers/          # YouTube, Spotify, and Direct providers in Rust (spotify_dl: non-yt-dlp SpotSaver API stream tunneling & FFmpeg ID3 tagging)
+    providers/          # YouTube, Spotify, Twitter/X, TikTok, and Direct providers in Rust (spotify_dl: non-yt-dlp SpotSaver API stream tunneling & FFmpeg ID3 tagging)
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
     storage/            # Path validation, collision avoidance (Song (1).mp3), atomic moves, persistence, SAF URI write support

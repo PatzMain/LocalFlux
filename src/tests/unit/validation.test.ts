@@ -6,6 +6,8 @@ describe("URL Validation & Provider Detection", () => {
     expect(isValidUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(true);
     expect(isValidUrl("https://youtu.be/dQw4w9WgXcQ")).toBe(true);
     expect(isValidUrl("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")).toBe(true);
+    expect(isValidUrl("https://x.com/LocalFluxApp/status/1789123456789012345")).toBe(true);
+    expect(isValidUrl("https://www.tiktok.com/@user/video/7301234567890123456")).toBe(true);
     expect(isValidUrl("https://example.com/media/sample.mp4")).toBe(true);
     expect(isValidUrl("not-a-url")).toBe(false);
     expect(isValidUrl("ftp://invalid-proto.com/file.mp4")).toBe(false);
@@ -29,6 +31,33 @@ describe("URL Validation & Provider Detection", () => {
     const p = detectProvider("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT");
     expect(p?.id).toBe("spotify");
     expect(p?.name).toBe("Spotify");
+  });
+
+  it("detects Twitter/X provider across x.com, twitter.com, and t.co URLs", () => {
+    const pX = detectProvider("https://x.com/LocalFluxApp/status/1789123456789012345");
+    expect(pX?.id).toBe("twitter_x");
+    expect(pX?.name).toBe("Twitter/X");
+
+    const pTwitter = detectProvider("https://twitter.com/LocalFluxApp/status/1789123456789012345");
+    expect(pTwitter?.id).toBe("twitter_x");
+
+    const pTco = detectProvider("https://t.co/abC123xyz");
+    expect(pTco?.id).toBe("twitter_x");
+  });
+
+  it("detects TikTok provider across standard, mobile, and short URLs", () => {
+    const pDesktop = detectProvider("https://www.tiktok.com/@user/video/7301234567890123456");
+    expect(pDesktop?.id).toBe("tiktok");
+    expect(pDesktop?.name).toBe("TikTok");
+
+    const pShortVm = detectProvider("https://vm.tiktok.com/ZMabcdefg/");
+    expect(pShortVm?.id).toBe("tiktok");
+
+    const pShortVt = detectProvider("https://vt.tiktok.com/ZMabcdefg/");
+    expect(pShortVt?.id).toBe("tiktok");
+
+    const pMobile = detectProvider("https://m.tiktok.com/v/7301234567890123456.html");
+    expect(pMobile?.id).toBe("tiktok");
   });
 
   it("detects Direct Media provider for direct video and audio links", () => {
