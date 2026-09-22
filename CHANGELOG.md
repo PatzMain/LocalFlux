@@ -4,6 +4,16 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-09-22
+
+### Added
+- **Twitter / X Video to MP3 & MP4**: Full support for `x.com`, `twitter.com`, and `t.co` short links. Extracts numeric status IDs, resolves metadata via oEmbed with `twitter.com` fallback, and downloads high-quality MP4 video or extracted MP3 audio.
+- **TikTok Video to MP3 & MP4**: Direct support for standard desktop video links, mobile links (`/v/<id>.html`), and short links (`vm.tiktok.com`, `vt.tiktok.com`). Extracts video IDs, validates against profile/feed URLs, and generates MP4 video and MP3 audio downloads.
+- **Official Brand SVG Assets**: Added official Simple Icons vector SVG components (`TwitterXIcon` and `TikTokIcon`) in `BrandIcons.tsx` and integrated them into the Converter view provider badge system.
+- **Automatic Redirect Resolution**: Asynchronous HTTP HEAD redirect resolution for `t.co` and `vm.tiktok.com` links in both native Rust backend and development environments.
+- **Non-Video Path Validation**: Added explicit URL guards to reject profile or feed URLs (e.g. `/@username` or `/home`) with clear, user-friendly guidance.
+
+
 ## [0.2.2] - 2026-09-21
 
 ### Added
