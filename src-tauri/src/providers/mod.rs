@@ -41,8 +41,8 @@ pub async fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError>
             })
         }
         "spotify" => spotify::resolve_spotify_metadata(url).await,
-        "twitter_x" => twitter::resolve_twitter_metadata(url),
-        "tiktok" => tiktok::resolve_tiktok_metadata(url),
+        "twitter_x" => twitter::resolve_twitter_metadata(url).await,
+        "tiktok" => tiktok::resolve_tiktok_metadata(url).await,
         "direct" => direct::resolve_direct_metadata(url),
         _ => Err(AppError::new(
             AppErrorCode::UnsupportedProvider,

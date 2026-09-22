@@ -43,6 +43,10 @@ pub async fn start_download(
 
     let normalized_url = if request.provider == "youtube" {
         normalize_youtube_url(&request.url)?
+    } else if request.provider == "twitter_x" {
+        crate::providers::twitter::normalize_twitter_url_sync(&request.url)?
+    } else if request.provider == "tiktok" {
+        crate::providers::tiktok::normalize_tiktok_url_sync(&request.url)?
     } else {
         request.url.clone()
     };

@@ -1,5 +1,13 @@
 use localflux_lib::media::formats::{RequestedFormat, RequestedQuality};
+use localflux_lib::providers::detect_provider;
 use localflux_lib::providers::spotify::{parse_spotify_url, verify_spotify_download_allowed, SpotifyType};
+use localflux_lib::providers::tiktok::{
+    extract_video_id as extract_tiktok_id, is_tiktok_url, is_tiktok_video_url,
+    normalize_tiktok_url_sync,
+};
+use localflux_lib::providers::twitter::{
+    extract_status_id as extract_twitter_id, is_twitter_url, normalize_twitter_url_sync,
+};
 use localflux_lib::providers::youtube::{
     build_ytdlp_download_args, is_youtube_url, normalize_youtube_url,
 };
@@ -88,4 +96,66 @@ fn test_youtube_download_args_generation() {
     assert!(mp4_args.contains(&"mp4"));
     assert!(mp4_args.contains(&"--postprocessor-args"));
     assert!(mp4_args.contains(&"ffmpeg:-movflags +faststart"));
+}
+
+#[test]
+fn test_twitter_url_detection_and_normalization() {
+    let x_url = "https://x.com/LocalFluxApp/status/1789123456789012345";
+    let twitter_url = "https://twitter.com/LocalFluxApp/status/1789123456789012345?s=20";
+    let tco_url = "https://t.co/abC123xyz";
+    let direct_status = "https://x.com/i/web/status/1789123456789012345";
+
+    assert!(is_twitter_url(x_url));
+    assert!(is_twitter_url(twitter_url));
+    assert!(is_twitter_url(tco_url));
+    assert!(is_twitter_url(direct_status));
+    assert!(!is_twitter_url("https://x.com/LocalFluxApp"));
+    assert!(!is_twitter_url("https://other-domain.com/status/12345"));
+
+    let norm1 = normalize_twitter_url_sync(x_url).expect("Should normalize x.com");
+    assert_eq!(norm1, "https://twitter.com/i/web/status/1789123456789012345");
+
+    let norm2 = normalize_twitter_url_sync(twitter_url).expect("Should normalize twitter.com with query");
+    assert_eq!(norm2, "https://twitter.com/i/web/status/1789123456789012345");
+
+    let norm3 = normalize_twitter_url_sync(tco_url).expect("Should accept t.co");
+    assert_eq!(norm3, "https://t.co/abC123xyz");
+
+    assert_eq!(extract_twitter_id(x_url), Some("1789123456789012345".to_string()));
+    assert_eq!(detect_provider(x_url), "twitter_x");
+    assert_eq!(detect_provider(tco_url), "twitter_x");
+}
+
+#[test]
+fn test_tiktok_url_detection_and_normalization() {
+    let desktop_url = "https://www.tiktok.com/@user/video/7301234567890123456?is_from_webapp=1";
+    let short_vm = "https://vm.tiktok.com/ZMabcdefg/";
+    let short_vt = "https://vt.tiktok.com/ZMhijklmn/";
+    let mobile_v = "https://m.tiktok.com/v/7301234567890123456.html";
+    let profile_url = "https://www.tiktok.com/@user";
+
+    assert!(is_tiktok_url(desktop_url));
+    assert!(is_tiktok_url(short_vm));
+    assert!(is_tiktok_url(short_vt));
+    assert!(is_tiktok_url(mobile_v));
+    assert!(is_tiktok_url(profile_url));
+
+    assert!(is_tiktok_video_url(desktop_url));
+    assert!(is_tiktok_video_url(short_vm));
+    assert!(is_tiktok_video_url(mobile_v));
+    assert!(!is_tiktok_video_url(profile_url), "Profile URL should not be marked as a video URL");
+
+    let norm_desktop = normalize_tiktok_url_sync(desktop_url).expect("Should normalize desktop video");
+    assert_eq!(norm_desktop, "https://www.tiktok.com/video/7301234567890123456");
+
+    let norm_short = normalize_tiktok_url_sync(short_vm).expect("Should accept short link");
+    assert_eq!(norm_short, "https://vm.tiktok.com/ZMabcdefg/");
+
+    // Profile URL should fail normalization
+    assert!(normalize_tiktok_url_sync(profile_url).is_err());
+
+    assert_eq!(extract_tiktok_id(desktop_url), Some("7301234567890123456".to_string()));
+    assert_eq!(extract_tiktok_id(mobile_v), Some("7301234567890123456".to_string()));
+    assert_eq!(detect_provider(desktop_url), "tiktok");
+    assert_eq!(detect_provider(short_vm), "tiktok");
 }
