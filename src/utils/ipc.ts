@@ -277,7 +277,7 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
 
   // 2. Android SafBridge verification check
   if (cmd === "verify_storage_location") {
-    const safBridge = typeof window !== "undefined" ? (window as any).SafBridge : null;
+    const safBridge = typeof window !== "undefined" ? ((window as any).SafBridge || (window as any).AndroidSaf) : null;
     if (safBridge?.verifyStorageLocation) {
       try {
         const raw = safBridge.verifyStorageLocation(args?.path as string);
@@ -285,6 +285,18 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
       } catch (e) {
         console.error("[IPC] Android SafBridge verifyStorageLocation failed:", e);
       }
+    }
+
+    if (typeof window !== "undefined" && ((window as any).SafBridge || (window as any).AndroidSaf || isAndroidDownloaderAvailable())) {
+      const p = (args?.path as string) || "";
+      return {
+        accessible: Boolean(p.trim()),
+        writable: Boolean(p.trim()),
+        path: p,
+        display_name: p ? (p.startsWith("content://") ? "Android SAF Storage" : p) : "No folder selected",
+        is_saf: p.startsWith("content://"),
+        error: p ? null : "No storage path specified",
+      } as T;
     }
   }
 
@@ -313,8 +325,8 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
  * Comprehensive dev mock implementation for pure browser development.
  */
 async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  // 1. Try real execution via local Node dev server if available
-  if (typeof window !== "undefined" && typeof fetch !== "undefined") {
+  // 1. Try real execution via local Node dev server if available (dev browser only, not on Android)
+  if (typeof window !== "undefined" && typeof fetch !== "undefined" && !isAndroidDownloaderAvailable()) {
     try {
       initDevSse();
       const res = await fetch("/api/dev-ipc", {

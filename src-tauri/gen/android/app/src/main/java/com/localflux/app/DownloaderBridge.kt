@@ -177,19 +177,34 @@ class DownloaderBridge(
         var spotifyArtist: String? = null
         var spotifyAlbum: String? = null
 
+        var isTwitter = false
+        var twitterAuthor: String? = null
+        var twitterStatusId: String? = null
+
         if (!metaJson.isNullOrBlank()) {
             try {
                 val metaObj = JSONObject(metaJson)
-                if (metaObj.optString("provider") == "spotify") {
+                val provider = metaObj.optString("provider")
+                if (provider == "spotify") {
                     isSpotify = true
+                } else if (provider == "twitter_x" || provider == "twitter") {
+                    isTwitter = true
                 }
                 spotifyTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
                 spotifyArtist = metaObj.optString("author").takeIf { it.isNotBlank() }
                 spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
+                twitterAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
             } catch (_: Exception) {}
         }
         if (url.contains("open.spotify.com")) {
             isSpotify = true
+        }
+        if (url.contains("twitter.com") || url.contains("x.com") || url.contains("t.co")) {
+            isTwitter = true
+        }
+        if (isTwitter) {
+            val statusMatch = Regex("""/status(?:es)?/(\d{5,25})""").find(url)
+            twitterStatusId = statusMatch?.groupValues?.get(1)
         }
 
         scope.launch(Dispatchers.IO) {
@@ -223,6 +238,10 @@ class DownloaderBridge(
 
                     val displayLabel = if (isSpotify && !spotifyTitle.isNullOrBlank()) {
                         if (!spotifyArtist.isNullOrBlank()) "$spotifyArtist - $spotifyTitle" else spotifyTitle
+                    } else if (isTwitter) {
+                        val authStr = if (!twitterAuthor.isNullOrBlank()) "@$twitterAuthor" else "Post"
+                        val idStr = twitterStatusId ?: jobId.take(8)
+                        "Twitter/X: $authStr ($idStr)"
                     } else {
                         url
                     }
@@ -251,7 +270,7 @@ class DownloaderBridge(
                             request.addOption("-x")
                             request.addOption("--audio-format", "mp3")
                             request.addOption("--add-metadata")
-                            request.addOption("--embed-thumbnail")
+                            request.addOption("--no-abort-on-error")
                             when (quality.lowercase()) {
                                 "medium" -> request.addOption("--audio-quality", "4")
                                 "low" -> request.addOption("--audio-quality", "8")
@@ -259,13 +278,24 @@ class DownloaderBridge(
                             }
                         } else {
                             request.addOption("--merge-output-format", "mp4")
-                            val formatStr = when (quality.lowercase()) {
-                                "high" -> "bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
-                                "medium" -> "bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
-                                "low" -> "bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
-                                else -> "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+                            when (quality.lowercase()) {
+                                "high" -> {
+                                    request.addOption("-S", "res:1080,ext:mp4:m4a")
+                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                }
+                                "medium" -> {
+                                    request.addOption("-S", "res:720,ext:mp4:m4a")
+                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                }
+                                "low" -> {
+                                    request.addOption("-S", "res:480,ext:mp4:m4a")
+                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                }
+                                else -> {
+                                    request.addOption("-S", "ext:mp4:m4a")
+                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                }
                             }
-                            request.addOption("-f", formatStr)
                             request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
                         }
 
@@ -277,10 +307,36 @@ class DownloaderBridge(
                             emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
                         }
 
-                        cacheDir.listFiles()?.firstOrNull {
+                        var fileMatch = cacheDir.listFiles()?.firstOrNull {
                             if (format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
                             else it.name.endsWith(".mp4", ignoreCase = true)
                         }
+
+                        // Fallback: If target format wasn't produced directly by yt-dlp, inspect any valid media container and auto-transcode via FFmpeg
+                        if (fileMatch == null || !fileMatch.exists() || fileMatch.length() == 0L) {
+                            val candidate = cacheDir.listFiles()?.firstOrNull { f ->
+                                f.isFile && f.length() > 0L && !f.name.endsWith(".part", ignoreCase = true) && !f.name.endsWith(".ytdl", ignoreCase = true)
+                            }
+                            if (candidate != null) {
+                                val targetExt = if (format.equals("mp3", ignoreCase = true)) "mp3" else "mp4"
+                                val convertedFile = File(cacheDir, "${candidate.nameWithoutExtension}_converted.$targetExt")
+                                try {
+                                    val cmd = if (format.equals("mp3", ignoreCase = true)) {
+                                        arrayOf("-y", "-i", candidate.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", convertedFile.absolutePath)
+                                    } else {
+                                        arrayOf("-y", "-i", candidate.absolutePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", convertedFile.absolutePath)
+                                    }
+                                    com.yausername.ffmpeg.FFmpeg.getInstance().execute(cmd)
+                                    if (convertedFile.exists() && convertedFile.length() > 0L) {
+                                        fileMatch = convertedFile
+                                    }
+                                } catch (ffEx: Throwable) {
+                                    android.util.Log.w("LocalFlux", "FFmpeg fallback transcode failed: ${ffEx.message}", ffEx)
+                                }
+                            }
+                        }
+
+                        fileMatch
                     }
 
                     if (producedFile == null || !producedFile.exists() || producedFile.length() == 0L) {
@@ -297,6 +353,17 @@ class DownloaderBridge(
                         throw IllegalStateException("Produced file failed media container validity check")
                     }
 
+                    // Resolve final clean filename (e.g. Twitter_@author_statusId.ext for Twitter/X)
+                    val targetExt = if (format.equals("mp3", ignoreCase = true)) ".mp3" else ".mp4"
+                    val finalFileName = if (isTwitter) {
+                        val cleanAuth = twitterAuthor?.replace(Regex("[^a-zA-Z0-9_]"), "")?.takeIf { it.isNotEmpty() }
+                        val cleanId = twitterStatusId ?: Regex("""\d{5,25}""").find(url)?.value ?: jobId.take(8)
+                        val base = if (cleanAuth != null) "Twitter_@${cleanAuth}_${cleanId}" else "Twitter_${cleanId}"
+                        sanitizeFilename("$base$targetExt")
+                    } else {
+                        sanitizeFilename(producedFile.name)
+                    }
+
                     // Write to target destination: SD Card SAF URI or Standard Filesystem
                     val isSaf = outputDirStr?.startsWith("content://") == true
                     if (isSaf && outputDirStr != null) {
@@ -310,8 +377,8 @@ class DownloaderBridge(
                             context.contentResolver,
                             parentDocUri,
                             mimeType,
-                            producedFile.name
-                        ) ?: throw IOException("Failed to create document in SAF folder: $outputDirStr")
+                            finalFileName
+                        ) ?: throw IOException("Failed to create document '$finalFileName' in SAF folder: $outputDirStr")
 
                         context.contentResolver.openOutputStream(newDocUri)?.use { output ->
                             producedFile.inputStream().use { input ->
@@ -332,7 +399,7 @@ class DownloaderBridge(
                             targetDir.mkdirs()
                         }
 
-                        val destFile = resolveUniqueFile(targetDir, producedFile.name)
+                        val destFile = resolveUniqueFile(targetDir, finalFileName)
                         producedFile.copyTo(destFile, overwrite = true)
                         finalOutputPath = destFile.absolutePath
 
@@ -602,6 +669,20 @@ class DownloaderBridge(
             }
         } catch (_: Throwable) {
         }
+    }
+
+    private fun sanitizeFilename(name: String, maxLen: Int = 100): String {
+        val clean = name.replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), "_")
+            .trim()
+            .trimStart('.', '_')
+            .replace(Regex("""_+"""), "_")
+        val dotIdx = clean.lastIndexOf('.')
+        if (dotIdx > 0) {
+            val base = clean.substring(0, dotIdx).take(maxLen)
+            val ext = clean.substring(dotIdx)
+            return if (base.isEmpty()) "media$ext" else "$base$ext"
+        }
+        return clean.take(maxLen).ifEmpty { "media" }
     }
 
     private fun resolveUniqueFile(dir: File, fileName: String): File {

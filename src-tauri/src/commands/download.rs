@@ -361,6 +361,45 @@ async fn execute_download_pipeline(
         }
     }
 
+    // Fallback: If target format was not directly output, inspect any candidate media container and transcode via FFmpeg
+    if produced_file.is_none() {
+        if let Ok(entries) = fs::read_dir(scratch_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    let ext_str = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    if !ext_str.eq_ignore_ascii_case("part") && !ext_str.eq_ignore_ascii_case("ytdl") {
+                        if let Ok(meta) = path.metadata() {
+                            if meta.len() > 0 {
+                                let converted_path = scratch_dir.join(format!("transcoded_{}.{}", job_id, expected_ext));
+                                let path_str = path.to_string_lossy();
+                                let conv_str = converted_path.to_string_lossy();
+                                let args = match request.format {
+                                    RequestedFormat::Mp3 => vec![
+                                        "-y", "-i", path_str.as_ref(),
+                                        "-vn", "-c:a", "libmp3lame", "-q:a", "2",
+                                        conv_str.as_ref(),
+                                    ],
+                                    RequestedFormat::Mp4 => vec![
+                                        "-y", "-i", path_str.as_ref(),
+                                        "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart",
+                                        conv_str.as_ref(),
+                                    ],
+                                };
+                                if run_supervised_process::<fn(String)>(&bins.ffmpeg, &args, Some(scratch_dir), None, None).await.is_ok() {
+                                    if converted_path.exists() && converted_path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+                                        produced_file = Some(converted_path);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let src_file = produced_file.ok_or_else(|| {
         AppError::new(
             AppErrorCode::ConversionFailed,
@@ -378,18 +417,38 @@ async fn execute_download_pipeline(
         ));
     }
 
+    let is_twitter = request.provider == "twitter_x";
+    let twitter_target_name = if is_twitter {
+        let auth = request.author.as_deref().unwrap_or("").trim();
+        let clean_auth: String = auth.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+        let status_id = crate::providers::twitter::extract_status_id(url).unwrap_or_else(|| job_id[..8].to_string());
+        if !clean_auth.is_empty() {
+            Some(format!("Twitter_@{clean_auth}_{status_id}.{expected_ext}"))
+        } else {
+            Some(format!("Twitter_{status_id}.{expected_ext}"))
+        }
+    } else {
+        None
+    };
+
     // Update title in job if available from file stem (non-spotify)
     if let Some(mut job) = store.get_job(job_id) {
         if !is_spotify {
-            if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {
+            if let Some(ref t_name) = twitter_target_name {
+                job.title = t_name.strip_suffix(&format!(".{expected_ext}")).unwrap_or(t_name).to_string();
+            } else if let Some(stem) = src_file.file_stem().and_then(|s| s.to_str()) {
                 job.title = stem.to_string();
             }
         }
         let _ = store.add_or_update(job);
     }
 
-    let file_name = src_file.file_name().and_then(|n| n.to_str()).unwrap_or("output");
-    let safe_name = sanitize_filename(file_name);
+    let safe_name = if let Some(ref t_name) = twitter_target_name {
+        sanitize_filename(t_name)
+    } else {
+        let file_name = src_file.file_name().and_then(|n| n.to_str()).unwrap_or("output");
+        sanitize_filename(file_name)
+    };
     let final_dest = resolve_unique_path(&target_dir.join(safe_name));
 
     atomic_move_or_copy(&src_file, &final_dest)?;

@@ -180,7 +180,14 @@ export class TwitterXProvider implements MediaProvider {
   }
 
   async download(request: DownloadRequest): Promise<DownloadResult> {
-    const job = await safeInvoke<DownloadJob>("start_download", { request });
+    const statusId = extractTwitterStatusId(request.url);
+    const enrichedRequest: DownloadRequest = {
+      ...request,
+      provider: "twitter_x",
+      author: request.author || undefined,
+      title: request.title || (statusId ? `Twitter/X Post (${statusId})` : "Twitter/X Media"),
+    };
+    const job = await safeInvoke<DownloadJob>("start_download", { request: enrichedRequest });
     return { job };
   }
 }

@@ -80,8 +80,8 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
           if (parsed && parsed.uri && parsed.isValid) {
             currentDir = parsed.uri;
             resolvedDisplay = parsed.displayPath || null;
-          } else if (currentDir.startsWith("content://")) {
-            // Revoked or missing permission: clear invalid folder
+          } else if (currentDir.startsWith("content://") && parsed && parsed.uri === null && parsed.isValid === false) {
+            // Revoked permission confirmed by native bridge: clear invalid folder
             currentDir = "";
           }
         } catch (err) {

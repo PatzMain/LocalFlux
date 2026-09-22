@@ -87,10 +87,16 @@ class SafBridge(
     fun isPermissionValid(uriString: String?): Boolean {
         if (uriString.isNullOrBlank()) return false
         return try {
-            val targetUri = Uri.parse(uriString)
+            val trimmed = uriString.trim()
+            val targetUri = Uri.parse(trimmed)
             val persisted = activity.contentResolver.persistedUriPermissions
             persisted.any {
-                it.isWritePermission && (it.uri == targetUri || it.uri.toString() == uriString)
+                it.isWritePermission && (
+                    it.uri == targetUri ||
+                    it.uri.toString() == trimmed ||
+                    it.uri.toString().trimEnd('/') == trimmed.trimEnd('/') ||
+                    Uri.decode(it.uri.toString()) == Uri.decode(trimmed)
+                )
             }
         } catch (e: Exception) {
             false
@@ -114,14 +120,18 @@ class SafBridge(
             if (target.startsWith("content://")) {
                 val uri = Uri.parse(target)
                 val hasPersistedPermission = isPermissionValid(target)
-                val docFile = androidx.documentfile.provider.DocumentFile.fromTreeUri(activity, uri)
+                val docFile = try {
+                    androidx.documentfile.provider.DocumentFile.fromTreeUri(activity, uri)
+                } catch (_: Exception) {
+                    null
+                }
                 val canWrite = docFile != null && docFile.exists() && docFile.canWrite()
 
                 json.put("accessible", hasPersistedPermission || canWrite)
-                json.put("writable", canWrite)
+                json.put("writable", canWrite || hasPersistedPermission)
                 json.put("is_saf", true)
                 json.put("display_name", formatDisplayPath(uri))
-                json.put("error", if (canWrite) null else "Storage permission revoked or unavailable")
+                json.put("error", if (canWrite || hasPersistedPermission) null else "Storage permission revoked or unavailable")
                 return json.toString()
             }
 

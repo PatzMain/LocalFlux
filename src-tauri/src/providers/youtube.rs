@@ -148,6 +148,7 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("-x");
             args.push("--audio-format");
             args.push("mp3");
+            args.push("--no-abort-on-error");
             match quality {
                 RequestedQuality::Best | RequestedQuality::High => {
                     args.push("--audio-quality");
@@ -168,19 +169,30 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("mp4");
             args.push("--postprocessor-args");
             args.push("ffmpeg:-movflags +faststart");
-            args.push("-f");
             match quality {
                 RequestedQuality::Best => {
-                    args.push("bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[ext=mp4][vcodec^=avc1]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best");
+                    args.push("-S");
+                    args.push("ext:mp4:m4a");
+                    args.push("-f");
+                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                 }
                 RequestedQuality::High => {
-                    args.push("bestvideo[height<=1080][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=1080][ext=mp4][vcodec^=avc1]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best");
+                    args.push("-S");
+                    args.push("res:1080,ext:mp4:m4a");
+                    args.push("-f");
+                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                 }
                 RequestedQuality::Medium => {
-                    args.push("bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=720][ext=mp4][vcodec^=avc1]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best");
+                    args.push("-S");
+                    args.push("res:720,ext:mp4:m4a");
+                    args.push("-f");
+                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                 }
                 RequestedQuality::Low => {
-                    args.push("bestvideo[height<=480][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]/best[height<=480][ext=mp4][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best");
+                    args.push("-S");
+                    args.push("res:480,ext:mp4:m4a");
+                    args.push("-f");
+                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                 }
             }
         }

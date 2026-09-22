@@ -112,4 +112,29 @@ describe("Custom Download Location & Pure SAF System", () => {
     expect(state.storageStatus?.is_saf).toBe(true);
     expect(state.storageStatus?.writable).toBe(true);
   });
+
+  it("handles AndroidSaf bridge alias and returns valid StorageStatus without throwing", async () => {
+    const g = globalThis as any;
+    g.window = g.window || {};
+    g.window.AndroidSaf = {
+      verifyStorageLocation: (_p: string) =>
+        JSON.stringify({
+          accessible: true,
+          writable: true,
+          is_saf: true,
+          display_name: "/sdcard/Downloads",
+          error: null,
+        }),
+    };
+
+    const store = useSettingsStore.getState();
+    const status = await store.verifyStorageLocation("content://com.android.externalstorage.documents/tree/1234");
+    expect(status).not.toBeNull();
+    expect(status?.accessible).toBe(true);
+    expect(status?.writable).toBe(true);
+    expect(status?.display_name).toBe("/sdcard/Downloads");
+
+    delete g.window.AndroidSaf;
+  });
 });
+

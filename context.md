@@ -66,9 +66,9 @@ src-tauri/
   gen/android/
     app/src/main/java/com/localflux/app/
       MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, modern ActivityResultContracts.OpenDocumentTree launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
-      DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, SD card SAF streaming, container header validation, foreground notifications
+      DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, Twitter/X (Twitter_@{author}_{statusId}.ext sanitization), TikTok (vertical res sorting & FFmpeg auto-transcode fallback), SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
-      SafBridge.kt                    # Catalyst-Mobile SAF bridge: pickDirectory, getPersistedDirectoryUri, clearPersistedDirectoryUri, isPermissionValid, verifyStorageLocation, clean /internal and /sdcard path format, S3 strip rule (AndroidSaf alias), and FileProvider installer
+      SafBridge.kt                    # Catalyst-Mobile SAF bridge: pickDirectory, getPersistedDirectoryUri, clearPersistedDirectoryUri, isPermissionValid (normalized URI matching), verifyStorageLocation, clean /internal and /sdcard path format, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
     app/localflux-release.jks         # Integrated Gradle release keystore
