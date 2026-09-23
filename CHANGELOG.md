@@ -4,6 +4,18 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-09-23
+
+### Added
+- **Native Resolution Preservation for TikTok & Twitter/X**: Eliminated hardcoded horizontal `1080p`/`720p` restrictions. Video streams now retain their native portrait/vertical aspect ratios (`720x1280`, `1080x1920`, or original dimensions) without quality loss or forced cropping.
+- **Bulletproof Direct HTTP Fallback Downloader**:
+  - **TikTok (TikWM)**: If yt-dlp encounters anti-bot challenges or IP restrictions, downloads automatically fall back to direct watermark-free HD video (`hdplay`/`play`) and audio (`music`) streaming via TikWM REST API.
+  - **Twitter/X (FxTwitter & Syndication)**: Direct fallback extracting high-bitrate video stream variants via Twitter Syndication and FxTwitter API with local FFmpeg transcoding.
+- **Dynamic Resolution UI Badge**: Added electric cyan badge on the Converter preview card displaying the resolved native resolution and format quality label.
+
+### Fixed
+- **yt-dlp Height-Filter Constraint**: Removed restrictive horizontal `-S res:1080` sorting from yt-dlp CLI arguments on TikTok and Twitter/X jobs, allowing vertical and non-standard video streams to be properly discovered and merged.
+
 ## [0.3.2] - 2026-09-22
 
 ### Fixed
