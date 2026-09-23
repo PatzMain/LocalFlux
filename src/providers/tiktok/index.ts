@@ -57,6 +57,57 @@ export function normalizeTikTokUrl(urlStr: string): string {
 }
 
 /**
+ * Fetches TikTok metadata and direct streams via public TikWM API.
+ */
+async function fetchTikTokTikWM(
+  videoUrl: string,
+  timeoutMs = 6000
+): Promise<{
+  title: string;
+  author?: string;
+  thumbnail?: string;
+  duration?: number;
+  resolution?: string;
+  size?: number;
+} | null> {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    const res = await fetch("https://www.tikwm.com/api/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: `url=${encodeURIComponent(videoUrl)}&hd=1`,
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json || json.code !== 0 || !json.data) return null;
+
+    const data = json.data;
+    const author = data.author?.nickname
+      ? `${data.author.nickname}${data.author.unique_id ? ` (@${data.author.unique_id})` : ""}`
+      : undefined;
+
+    return {
+      title: data.title || "TikTok Video",
+      author,
+      thumbnail: data.origin_cover || data.cover,
+      duration: data.duration,
+      resolution: "Original / Native",
+      size: data.hd_size || data.size,
+    };
+  } catch (err) {
+    console.warn("[TikTokProvider] TikWM fetch failed:", err);
+    return null;
+  }
+}
+
+/**
  * Resolves TikTok metadata via the public oEmbed endpoint.
  * Returns null when the endpoint is unreachable or the video has no media.
  */
@@ -117,24 +168,28 @@ export class TikTokProvider implements MediaProvider {
     const videoId = extractTikTokVideoId(trimmed);
     const canonicalUrl = normalizeTikTokUrl(trimmed);
 
-    // 1. Client-side oEmbed resolution (public endpoint, CORS enabled)
-    const oembed = await fetchTikTokOEmbed(canonicalUrl);
+    // 1. Try TikWM for real stream metadata and clean thumbnails
+    const tikwm = await fetchTikTokTikWM(canonicalUrl);
 
-    // 2. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
+    // 2. Client-side oEmbed resolution fallback
+    const oembed = tikwm ? null : await fetchTikTokOEmbed(canonicalUrl);
+
+    // 3. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
     try {
       const ipcInfo = await safeInvoke<MediaInfo>("resolve_media", {
         url: canonicalUrl,
       });
       if (ipcInfo && ipcInfo.title && ipcInfo.title !== "TikTok Media") {
+        const detectedRes = ipcInfo.formats?.find(f => f.ext === "mp4")?.resolution || tikwm?.resolution || "Original / Native";
         return {
           ...ipcInfo,
           provider: "tiktok",
-          title: oembed?.title || ipcInfo.title,
-          author: oembed?.author || ipcInfo.author,
-          thumbnail: oembed?.thumbnail || ipcInfo.thumbnail,
+          title: tikwm?.title || oembed?.title || ipcInfo.title,
+          author: tikwm?.author || oembed?.author || ipcInfo.author,
+          thumbnail: tikwm?.thumbnail || oembed?.thumbnail || ipcInfo.thumbnail,
+          duration: tikwm?.duration || ipcInfo.duration,
           formats: ipcInfo.formats?.length ? ipcInfo.formats : [
-            { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
-            { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+            { format_id: "best-mp4", ext: "mp4", resolution: detectedRes, filesize: tikwm?.size },
             { format_id: "best-mp3", ext: "mp3" },
           ],
         };
@@ -143,20 +198,21 @@ export class TikTokProvider implements MediaProvider {
       console.warn("[TikTokProvider] Backend resolve_media failed:", err);
     }
 
-    // 3. Deterministic fallback so the UI always has a resolvable preview card
+    // 4. Deterministic fallback so the UI always has a resolvable preview card
+    const finalRes = tikwm?.resolution || "Original / Native";
     return {
       url: canonicalUrl,
       provider: "tiktok",
-      title: oembed?.title || (videoId ? `TikTok Video (${videoId})` : "TikTok Video"),
-      author: oembed?.author,
-      thumbnail: oembed?.thumbnail,
+      title: tikwm?.title || oembed?.title || (videoId ? `TikTok Video (${videoId})` : "TikTok Video"),
+      author: tikwm?.author || oembed?.author,
+      thumbnail: tikwm?.thumbnail || oembed?.thumbnail,
+      duration: tikwm?.duration,
       formats: [
-        { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
-        { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+        { format_id: "best-mp4", ext: "mp4", resolution: finalRes, filesize: tikwm?.size },
         { format_id: "best-mp3", ext: "mp3" },
       ],
-      description: oembed?.author
-        ? `Video by ${oembed.author}`
+      description: tikwm?.author || oembed?.author
+        ? `Video by ${tikwm?.author || oembed?.author}`
         : "TikTok video",
     };
   }

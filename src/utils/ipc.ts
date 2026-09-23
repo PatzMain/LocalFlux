@@ -431,9 +431,8 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
           duration: 45,
           provider: "twitter_x",
           formats: [
-            { format_id: "best-mp4", ext: "mp4", resolution: "1080p", vcodec: "h264", acodec: "aac", filesize: 15000000 },
-            { format_id: "720-mp4", ext: "mp4", resolution: "720p", vcodec: "h264", acodec: "aac", filesize: 8000000 },
-            { format_id: "best-mp3", ext: "mp3", vcodec: "none", acodec: "mp3", filesize: 2000000 },
+            { format_id: "best-mp4", ext: "mp4", resolution: "720x1280 (Native)", note: "Native Resolution (720x1280)", vcodec: "h264", acodec: "aac", filesize: 15000000 },
+            { format_id: "best-mp3", ext: "mp3", resolution: "Audio", note: "Direct Audio", vcodec: "none", acodec: "mp3", filesize: 2000000 },
           ],
           description: "Twitter/X media post",
         } as T;
@@ -451,9 +450,8 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
           duration: 30,
           provider: "tiktok",
           formats: [
-            { format_id: "best-mp4", ext: "mp4", resolution: "1080p", vcodec: "h264", acodec: "aac", filesize: 20000000 },
-            { format_id: "720-mp4", ext: "mp4", resolution: "720p", vcodec: "h264", acodec: "aac", filesize: 10000000 },
-            { format_id: "best-mp3", ext: "mp3", vcodec: "none", acodec: "mp3", filesize: 1500000 },
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080x1920 (Native)", note: "Native Resolution (1080x1920)", vcodec: "h264", acodec: "aac", filesize: 20000000 },
+            { format_id: "best-mp3", ext: "mp3", resolution: "Audio", note: "Direct Audio", vcodec: "none", acodec: "mp3", filesize: 1500000 },
           ],
           description: "TikTok video",
         } as T;

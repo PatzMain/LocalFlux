@@ -169,30 +169,42 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("mp4");
             args.push("--postprocessor-args");
             args.push("ffmpeg:-movflags +faststart");
-            match quality {
-                RequestedQuality::Best => {
-                    args.push("-S");
-                    args.push("ext:mp4:m4a");
-                    args.push("-f");
-                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
-                }
-                RequestedQuality::High => {
-                    args.push("-S");
-                    args.push("res:1080,ext:mp4:m4a");
-                    args.push("-f");
-                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
-                }
-                RequestedQuality::Medium => {
-                    args.push("-S");
-                    args.push("res:720,ext:mp4:m4a");
-                    args.push("-f");
-                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
-                }
-                RequestedQuality::Low => {
-                    args.push("-S");
-                    args.push("res:480,ext:mp4:m4a");
-                    args.push("-f");
-                    args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+            let is_social = url.contains("tiktok.com")
+                || url.contains("twitter.com")
+                || url.contains("x.com")
+                || url.contains("t.co");
+
+            if is_social {
+                args.push("-S");
+                args.push("ext:mp4:m4a");
+                args.push("-f");
+                args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+            } else {
+                match quality {
+                    RequestedQuality::Best => {
+                        args.push("-S");
+                        args.push("ext:mp4:m4a");
+                        args.push("-f");
+                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                    }
+                    RequestedQuality::High => {
+                        args.push("-S");
+                        args.push("res:1080,ext:mp4:m4a");
+                        args.push("-f");
+                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                    }
+                    RequestedQuality::Medium => {
+                        args.push("-S");
+                        args.push("res:720,ext:mp4:m4a");
+                        args.push("-f");
+                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                    }
+                    RequestedQuality::Low => {
+                        args.push("-S");
+                        args.push("res:480,ext:mp4:m4a");
+                        args.push("-f");
+                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                    }
                 }
             }
         }

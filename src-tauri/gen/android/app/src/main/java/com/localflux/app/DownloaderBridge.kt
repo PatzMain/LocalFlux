@@ -181,6 +181,9 @@ class DownloaderBridge(
         var twitterAuthor: String? = null
         var twitterStatusId: String? = null
 
+        var isTikTok = false
+        var tikTokTitle: String? = null
+
         if (!metaJson.isNullOrBlank()) {
             try {
                 val metaObj = JSONObject(metaJson)
@@ -189,11 +192,14 @@ class DownloaderBridge(
                     isSpotify = true
                 } else if (provider == "twitter_x" || provider == "twitter") {
                     isTwitter = true
+                } else if (provider == "tiktok") {
+                    isTikTok = true
                 }
                 spotifyTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
                 spotifyArtist = metaObj.optString("author").takeIf { it.isNotBlank() }
                 spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
                 twitterAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
+                tikTokTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
             } catch (_: Exception) {}
         }
         if (url.contains("open.spotify.com")) {
@@ -201,6 +207,9 @@ class DownloaderBridge(
         }
         if (url.contains("twitter.com") || url.contains("x.com") || url.contains("t.co")) {
             isTwitter = true
+        }
+        if (url.contains("tiktok.com")) {
+            isTikTok = true
         }
         if (isTwitter) {
             val statusMatch = Regex("""/status(?:es)?/(\d{5,25})""").find(url)
@@ -242,6 +251,9 @@ class DownloaderBridge(
                         val authStr = if (!twitterAuthor.isNullOrBlank()) "@$twitterAuthor" else "Post"
                         val idStr = twitterStatusId ?: jobId.take(8)
                         "Twitter/X: $authStr ($idStr)"
+                    } else if (isTikTok) {
+                        val tStr = tikTokTitle ?: "TikTok Video"
+                        "TikTok: $tStr"
                     } else {
                         url
                     }
@@ -278,63 +290,84 @@ class DownloaderBridge(
                             }
                         } else {
                             request.addOption("--merge-output-format", "mp4")
-                            when (quality.lowercase()) {
-                                "high" -> {
-                                    request.addOption("-S", "res:1080,ext:mp4:m4a")
-                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
-                                }
-                                "medium" -> {
-                                    request.addOption("-S", "res:720,ext:mp4:m4a")
-                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
-                                }
-                                "low" -> {
-                                    request.addOption("-S", "res:480,ext:mp4:m4a")
-                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
-                                }
-                                else -> {
-                                    request.addOption("-S", "ext:mp4:m4a")
-                                    request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                            if (isTikTok || isTwitter || quality.equals("best", ignoreCase = true)) {
+                                request.addOption("-S", "ext:mp4:m4a")
+                                request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                            } else {
+                                when (quality.lowercase()) {
+                                    "high" -> {
+                                        request.addOption("-S", "res:1080,ext:mp4:m4a")
+                                        request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                    }
+                                    "medium" -> {
+                                        request.addOption("-S", "res:720,ext:mp4:m4a")
+                                        request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                    }
+                                    "low" -> {
+                                        request.addOption("-S", "res:480,ext:mp4:m4a")
+                                        request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                    }
+                                    else -> {
+                                        request.addOption("-S", "ext:mp4:m4a")
+                                        request.addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best")
+                                    }
                                 }
                             }
                             request.addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
                         }
 
-                        // Execute via bundled engine
-                        val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
-                            val speed = parseSpeedFromLine(line)
-                            val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
-                            updateForegroundService(displayLabel, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
-                            emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
-                        }
-
-                        var fileMatch = cacheDir.listFiles()?.firstOrNull {
-                            if (format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
-                            else it.name.endsWith(".mp4", ignoreCase = true)
-                        }
-
-                        // Fallback: If target format wasn't produced directly by yt-dlp, inspect any valid media container and auto-transcode via FFmpeg
-                        if (fileMatch == null || !fileMatch.exists() || fileMatch.length() == 0L) {
-                            val candidate = cacheDir.listFiles()?.firstOrNull { f ->
-                                f.isFile && f.length() > 0L && !f.name.endsWith(".part", ignoreCase = true) && !f.name.endsWith(".ytdl", ignoreCase = true)
+                        var fileMatch: File? = null
+                        try {
+                            // Execute via bundled engine
+                            val response: YoutubeDLResponse = YoutubeDL.getInstance().execute(request, jobId) { progress, etaInSeconds, line ->
+                                val speed = parseSpeedFromLine(line)
+                                val etaStr = if (etaInSeconds > 0) "${etaInSeconds}s" else "--:--"
+                                updateForegroundService(displayLabel, "Downloading: ${progress.toInt()}% ($speed)", progress.toInt())
+                                emitEventToFrontend(jobId, "downloading", progress, speed, etaStr, 0, 0, null)
                             }
-                            if (candidate != null) {
-                                val targetExt = if (format.equals("mp3", ignoreCase = true)) "mp3" else "mp4"
-                                val convertedFile = File(cacheDir, "${candidate.nameWithoutExtension}_converted.$targetExt")
-                                try {
-                                    val cmd = if (format.equals("mp3", ignoreCase = true)) {
-                                        listOf("-y", "-i", candidate.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", convertedFile.absolutePath)
-                                    } else {
-                                        listOf("-y", "-i", candidate.absolutePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", convertedFile.absolutePath)
-                                    }
-                                    val transcodeOk = runFFmpeg(cmd)
-                                    if (transcodeOk && convertedFile.exists() && convertedFile.length() > 0L) {
-                                        fileMatch = convertedFile
-                                    } else if (candidate.extension.equals(targetExt, ignoreCase = true)) {
-                                        fileMatch = candidate
-                                    }
-                                } catch (ffEx: Throwable) {
-                                    android.util.Log.w("LocalFlux", "FFmpeg fallback transcode failed: ${ffEx.message}", ffEx)
+
+                            fileMatch = cacheDir.listFiles()?.firstOrNull {
+                                if (format.equals("mp3", ignoreCase = true)) it.name.endsWith(".mp3", ignoreCase = true)
+                                else it.name.endsWith(".mp4", ignoreCase = true)
+                            }
+
+                            // Fallback: If target format wasn't produced directly by yt-dlp, inspect any valid media container and auto-transcode via FFmpeg
+                            if (fileMatch == null || !fileMatch.exists() || fileMatch.length() == 0L) {
+                                val candidate = cacheDir.listFiles()?.firstOrNull { f ->
+                                    f.isFile && f.length() > 0L && !f.name.endsWith(".part", ignoreCase = true) && !f.name.endsWith(".ytdl", ignoreCase = true)
                                 }
+                                if (candidate != null) {
+                                    val targetExt = if (format.equals("mp3", ignoreCase = true)) "mp3" else "mp4"
+                                    val convertedFile = File(cacheDir, "${candidate.nameWithoutExtension}_converted.$targetExt")
+                                    try {
+                                        val cmd = if (format.equals("mp3", ignoreCase = true)) {
+                                            listOf("-y", "-i", candidate.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", convertedFile.absolutePath)
+                                        } else {
+                                            listOf("-y", "-i", candidate.absolutePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", convertedFile.absolutePath)
+                                        }
+                                        val transcodeOk = runFFmpeg(cmd)
+                                        if (transcodeOk && convertedFile.exists() && convertedFile.length() > 0L) {
+                                            fileMatch = convertedFile
+                                        } else if (candidate.extension.equals(targetExt, ignoreCase = true)) {
+                                            fileMatch = candidate
+                                        }
+                                    } catch (ffEx: Throwable) {
+                                        android.util.Log.w("LocalFlux", "FFmpeg fallback transcode failed: ${ffEx.message}", ffEx)
+                                    }
+                                }
+                            }
+                        } catch (ytEx: Throwable) {
+                            android.util.Log.w("LocalFlux", "yt-dlp execution error: ${ytEx.message}")
+                        }
+
+                        // Direct fallback if yt-dlp failed on TikTok or Twitter
+                        if (fileMatch == null || !fileMatch.exists() || fileMatch.length() == 0L) {
+                            if (isTikTok) {
+                                android.util.Log.i("LocalFlux", "yt-dlp failed for TikTok; initiating direct TikWM stream")
+                                fileMatch = downloadTikTokDirect(jobId, targetUrl, format, cacheDir, displayLabel)
+                            } else if (isTwitter) {
+                                android.util.Log.i("LocalFlux", "yt-dlp failed for Twitter; initiating direct Twitter stream")
+                                fileMatch = downloadTwitterDirect(jobId, targetUrl, twitterStatusId, format, cacheDir, displayLabel)
                             }
                         }
 
@@ -451,6 +484,153 @@ class DownloaderBridge(
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun downloadTikTokDirect(
+        jobId: String,
+        url: String,
+        format: String,
+        cacheDir: File,
+        displayLabel: String
+    ): File {
+        val conn = java.net.URL("https://www.tikwm.com/api/").openConnection() as java.net.HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        conn.connectTimeout = 12000
+        conn.readTimeout = 12000
+        conn.doOutput = true
+
+        val encodedUrl = java.net.URLEncoder.encode(url, "UTF-8")
+        val body = "url=$encodedUrl&hd=1"
+        conn.outputStream.use { os ->
+            os.write(body.toByteArray(Charsets.UTF_8))
+        }
+
+        if (conn.responseCode !in 200..299) {
+            throw IOException("TikWM API returned HTTP ${conn.responseCode}")
+        }
+
+        val resp = conn.inputStream.bufferedReader().use { it.readText() }
+        val json = JSONObject(resp)
+        if (json.optInt("code", -1) != 0) {
+            throw IOException(json.optString("msg", "TikWM extraction failed"))
+        }
+
+        val data = json.getJSONObject("data")
+        val isMp3 = format.equals("mp3", ignoreCase = true)
+        val streamUrl = if (isMp3 && data.has("music") && data.optString("music").isNotBlank()) {
+            data.getString("music")
+        } else {
+            val hd = data.optString("hdplay")
+            if (hd.isNotBlank()) hd else data.getString("play")
+        }
+
+        val title = data.optString("title").ifBlank { "tiktok_${jobId.take(8)}" }
+        val safeName = sanitizeFilename(title)
+        val ext = if (isMp3) "mp3" else "mp4"
+        val rawFile = File(cacheDir, "raw_${jobId}.$ext")
+
+        streamHttpFile(streamUrl, rawFile, jobId, displayLabel)
+
+        if (rawFile.exists() && rawFile.length() > 0L) {
+            if (isMp3 && !isMp3HeaderValid(rawFile)) {
+                val converted = File(cacheDir, "${safeName}.mp3")
+                val cmd = listOf("-y", "-i", rawFile.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", converted.absolutePath)
+                if (runFFmpeg(cmd) && converted.exists() && converted.length() > 0L) {
+                    rawFile.delete()
+                    return converted
+                }
+            }
+            val finalFile = File(cacheDir, "$safeName.$ext")
+            if (rawFile.renameTo(finalFile)) {
+                return finalFile
+            }
+            rawFile.copyTo(finalFile, overwrite = true)
+            rawFile.delete()
+            return finalFile
+        }
+
+        throw IllegalStateException("Direct TikTok download produced 0 bytes")
+    }
+
+    private fun downloadTwitterDirect(
+        jobId: String,
+        url: String,
+        statusId: String?,
+        format: String,
+        cacheDir: File,
+        displayLabel: String
+    ): File {
+        val cleanId = statusId ?: Regex("""\d{5,25}""").find(url)?.value
+            ?: throw IllegalArgumentException("Could not extract status ID for Twitter download")
+
+        var streamUrl: String? = null
+        try {
+            val fxConn = java.net.URL("https://api.fxtwitter.com/i/status/$cleanId").openConnection() as java.net.HttpURLConnection
+            fxConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            fxConn.connectTimeout = 10000
+            fxConn.readTimeout = 10000
+            if (fxConn.responseCode in 200..299) {
+                val resp = fxConn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(resp)
+                val tweet = json.optJSONObject("tweet")
+                val media = tweet?.optJSONObject("media")
+                val videos = media?.optJSONArray("videos")
+                if (videos != null && videos.length() > 0) {
+                    val firstVid = videos.getJSONObject(0)
+                    val formats = firstVid.optJSONArray("formats")
+                    if (formats != null && formats.length() > 0) {
+                        var maxBitrate = -1
+                        var bestUrl: String? = null
+                        for (i in 0 until formats.length()) {
+                            val f = formats.getJSONObject(i)
+                            val br = f.optInt("bitrate", 0)
+                            val fUrl = f.optString("url")
+                            if (fUrl.isNotBlank() && (f.optString("container") == "mp4" || fUrl.contains(".mp4"))) {
+                                if (br >= maxBitrate) {
+                                    maxBitrate = br
+                                    bestUrl = fUrl
+                                }
+                            }
+                        }
+                        streamUrl = bestUrl ?: firstVid.optString("url")
+                    } else {
+                        streamUrl = firstVid.optString("url")
+                    }
+                }
+            }
+        } catch (fxErr: Throwable) {
+            android.util.Log.w("LocalFlux", "FxTwitter API error: ${fxErr.message}")
+        }
+
+        if (streamUrl.isNullOrBlank()) {
+            streamUrl = "https://d.fxtwitter.com/i/status/$cleanId"
+        }
+
+        val isMp3 = format.equals("mp3", ignoreCase = true)
+        val rawFile = File(cacheDir, "raw_${jobId}.mp4")
+        streamHttpFile(streamUrl, rawFile, jobId, displayLabel)
+
+        if (rawFile.exists() && rawFile.length() > 0L) {
+            if (isMp3) {
+                val converted = File(cacheDir, "Twitter_${cleanId}.mp3")
+                val cmd = listOf("-y", "-i", rawFile.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", converted.absolutePath)
+                if (runFFmpeg(cmd) && converted.exists() && converted.length() > 0L) {
+                    rawFile.delete()
+                    return converted
+                }
+            }
+            val finalFile = File(cacheDir, "Twitter_${cleanId}.mp4")
+            if (rawFile.renameTo(finalFile)) {
+                return finalFile
+            }
+            rawFile.copyTo(finalFile, overwrite = true)
+            rawFile.delete()
+            return finalFile
+        }
+
+        throw IllegalStateException("Direct Twitter download produced 0 bytes")
     }
 
     private fun downloadSpotifyDirect(

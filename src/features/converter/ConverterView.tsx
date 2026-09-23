@@ -356,10 +356,15 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               )}
 
               <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   {detectedProvider === "Spotify" && (
                     <Badge variant="cyan" className="font-mono text-[10px] tracking-wider uppercase">
                       Spotify Track
+                    </Badge>
+                  )}
+                  {detectedProvider !== "Spotify" && mediaInfo.formats?.find(f => f.ext === "mp4")?.resolution && (
+                    <Badge variant="cyan" className="font-mono text-[10px] tracking-wider">
+                      {mediaInfo.formats.find(f => f.ext === "mp4")?.resolution}
                     </Badge>
                   )}
                 </div>
@@ -443,10 +448,21 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
                 onChange={(e) => setQuality(e.target.value as MediaQuality)}
                 className="w-full bg-slate-950/80 border border-white/10 rounded-2xl px-4 py-3 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 shadow-inner min-h-[44px] cursor-pointer"
               >
-                <option value="best">Best (Highest Available Resolution / 320kbps)</option>
-                <option value="high">High (1080p FHD / 256kbps)</option>
-                <option value="medium">Medium (720p HD / 192kbps)</option>
-                <option value="low">Low (480p SD / 128kbps)</option>
+                {format === "mp4" && detectedProvider !== "Spotify" ? (
+                  <>
+                    <option value="best">Best (Original Native Resolution / Source Quality)</option>
+                    <option value="high">High (Up to 1080p / High Bitrate)</option>
+                    <option value="medium">Medium (Up to 720p / Balanced)</option>
+                    <option value="low">Low (Up to 480p / Compact)</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="best">Best (Highest Quality / 320kbps Audio)</option>
+                    <option value="high">High (256kbps Audio)</option>
+                    <option value="medium">Medium (192kbps Audio)</option>
+                    <option value="low">Low (128kbps Audio)</option>
+                  </>
+                )}
               </select>
             </div>
           </div>

@@ -247,17 +247,56 @@ class DevBackendService {
     // Twitter / X detection
     if (trimmed.includes('twitter.com') || trimmed.includes('x.com') || trimmed.includes('t.co')) {
       const match = trimmed.match(/\/status(?:es)?\/(\d{5,25})/i);
-      const statusId = match ? match[1] : 'media';
+      const statusId = match ? match[1] : null;
+
+      if (statusId) {
+        try {
+          const token = ((Number(statusId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+          const syndicationUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=${token}`;
+          const res = await fetch(syndicationUrl);
+          if (res.ok) {
+            const data: any = await res.json();
+            const mediaList = data.mediaDetails || (data.video ? [data.video] : []);
+            const videoMedia = mediaList.find((m: any) => m.type === 'video' || m.video_info);
+            let resolution = 'Original / Native';
+            let duration = 45;
+
+            if (videoMedia) {
+              if (videoMedia.original_info?.width && videoMedia.original_info?.height) {
+                resolution = `${videoMedia.original_info.width}x${videoMedia.original_info.height}`;
+              }
+              if (videoMedia.video_info?.duration_millis) {
+                duration = Math.round(videoMedia.video_info.duration_millis / 1000);
+              }
+            }
+
+            return {
+              url: trimmed,
+              title: data.text ? data.text.slice(0, 100) : `Twitter/X Post (${statusId})`,
+              thumbnail: videoMedia?.media_url_https || videoMedia?.poster || 'https://images.unsplash.com/photo-1611605698335-8b1569810432?w=480&q=80',
+              duration,
+              provider: 'twitter_x',
+              formats: [
+                { format_id: 'best-mp4', ext: 'mp4', resolution },
+                { format_id: 'best-mp3', ext: 'mp3' },
+              ],
+              description: data.user?.name ? `Post by ${data.user.name}` : 'Twitter/X Media (Direct Resolution)',
+            };
+          }
+        } catch (err) {
+          console.warn('[Dev Backend] Twitter syndication fetch failed, falling back:', err);
+        }
+      }
+
       return {
         url: trimmed,
-        title: `Twitter/X Post (${statusId})`,
+        title: `Twitter/X Post (${statusId || 'media'})`,
         thumbnail: 'https://images.unsplash.com/photo-1611605698335-8b1569810432?w=480&q=80',
         duration: 45,
         provider: 'twitter_x',
         formats: [
-          { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 15000000 },
-          { format_id: '720-mp4', ext: 'mp4', resolution: '720p', filesize: 8000000 },
-          { format_id: 'best-mp3', ext: 'mp3', filesize: 2000000 },
+          { format_id: 'best-mp4', ext: 'mp4', resolution: 'Original / Native' },
+          { format_id: 'best-mp3', ext: 'mp3' },
         ],
         description: 'Twitter/X Media (Dev Resolution)',
       };
@@ -266,17 +305,45 @@ class DevBackendService {
     // TikTok detection
     if (trimmed.includes('tiktok.com')) {
       const match = trimmed.match(/\/(?:video|t|v)\/(\d{5,25})/i);
-      const videoId = match ? match[1] : 'video';
+      const videoId = match ? match[1] : null;
+
+      try {
+        const res = await fetch('https://www.tikwm.com/api/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `url=${encodeURIComponent(trimmed)}&hd=1`,
+        });
+        if (res.ok) {
+          const json: any = await res.json();
+          if (json && json.code === 0 && json.data) {
+            const data = json.data;
+            return {
+              url: trimmed,
+              title: data.title || (videoId ? `TikTok Video (${videoId})` : 'TikTok Video'),
+              thumbnail: data.origin_cover || data.cover || 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=480&q=80',
+              duration: data.duration || 30,
+              provider: 'tiktok',
+              formats: [
+                { format_id: 'best-mp4', ext: 'mp4', resolution: 'Original / Native', filesize: data.hd_size || data.size },
+                { format_id: 'best-mp3', ext: 'mp3' },
+              ],
+              description: data.author?.nickname ? `Video by ${data.author.nickname}` : 'TikTok Video (TikWM Resolution)',
+            };
+          }
+        }
+      } catch (err) {
+        console.warn('[Dev Backend] TikWM fetch failed, falling back:', err);
+      }
+
       return {
         url: trimmed,
-        title: `TikTok Video (${videoId})`,
+        title: `TikTok Video (${videoId || 'video'})`,
         thumbnail: 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=480&q=80',
         duration: 30,
         provider: 'tiktok',
         formats: [
-          { format_id: 'best-mp4', ext: 'mp4', resolution: '1080p', filesize: 20000000 },
-          { format_id: '720-mp4', ext: 'mp4', resolution: '720p', filesize: 10000000 },
-          { format_id: 'best-mp3', ext: 'mp3', filesize: 1500000 },
+          { format_id: 'best-mp4', ext: 'mp4', resolution: 'Original / Native' },
+          { format_id: 'best-mp3', ext: 'mp3' },
         ],
         description: 'TikTok Video (Dev Resolution)',
       };
@@ -388,12 +455,27 @@ class DevBackendService {
               : (request.title ? `ytsearch1:${request.title} Official Audio` : `ytsearch1:${request.url}`))
           : request.url;
 
-        // Try yt-dlp if installed on host, otherwise generate local simulation artifact
+        // Try yt-dlp if installed on host, otherwise attempt direct stream fallback before simulation
         const hasYtdlp = await this.checkBinaryAvailable('yt-dlp');
+        let downloadSucceeded = false;
         if (hasYtdlp) {
-          await this.executeYtdlpDownload(job, targetQuery, outputPath, request);
-        } else {
-          await this.simulateDownloadFile(job, outputPath, controller.signal);
+          try {
+            await this.executeYtdlpDownload(job, targetQuery, outputPath, request);
+            downloadSucceeded = true;
+          } catch (dlErr: any) {
+            console.warn('[Dev Backend] yt-dlp download failed, attempting direct stream fallback:', dlErr?.message || dlErr);
+            const fallbackOk = await this.tryDirectFallback(job, request, outputPath, controller.signal);
+            if (fallbackOk) {
+              downloadSucceeded = true;
+            }
+          }
+        }
+
+        if (!downloadSucceeded) {
+          const fallbackOk = await this.tryDirectFallback(job, request, outputPath, controller.signal);
+          if (!fallbackOk) {
+            await this.simulateDownloadFile(job, outputPath, controller.signal);
+          }
         }
       }
 
@@ -461,6 +543,56 @@ class DevBackendService {
     } finally {
       fileStream.end();
     }
+  }
+
+  private async tryDirectFallback(job: DownloadJob, request: DownloadRequest, outputPath: string, signal: AbortSignal): Promise<boolean> {
+    try {
+      if (request.provider === 'tiktok' || request.url.includes('tiktok.com')) {
+        const res = await fetch('https://www.tikwm.com/api/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `url=${encodeURIComponent(request.url)}&hd=1`,
+          signal,
+        });
+        if (res.ok) {
+          const json: any = await res.json();
+          if (json && json.code === 0 && json.data) {
+            const data = json.data;
+            const streamUrl = (request.format === 'mp3' && data.music) ? data.music : (data.hdplay || data.play);
+            if (streamUrl) {
+              await this.streamDirectDownload(job, streamUrl, outputPath, signal);
+              return true;
+            }
+          }
+        }
+      }
+
+      if (request.provider === 'twitter_x' || request.url.includes('twitter.com') || request.url.includes('x.com')) {
+        const match = request.url.match(/\/status(?:es)?\/(\d{5,25})/i);
+        const statusId = match ? match[1] : null;
+        if (statusId) {
+          const token = ((Number(statusId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+          const syndicationUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=${token}`;
+          const res = await fetch(syndicationUrl, { signal });
+          if (res.ok) {
+            const data: any = await res.json();
+            const mediaList = data.mediaDetails || (data.video ? [data.video] : []);
+            const videoMedia = mediaList.find((m: any) => m.type === 'video' || m.video_info);
+            if (videoMedia && Array.isArray(videoMedia.video_info?.variants)) {
+              const mp4s = videoMedia.video_info.variants.filter((v: any) => v.content_type === 'video/mp4');
+              mp4s.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+              if (mp4s.length > 0 && mp4s[0].url) {
+                await this.streamDirectDownload(job, mp4s[0].url, outputPath, signal);
+                return true;
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Dev Backend] Direct stream fallback error:', e);
+    }
+    return false;
   }
 
   private async executeYtdlpDownload(job: DownloadJob, url: string, outputPath: string, request?: DownloadRequest): Promise<void> {

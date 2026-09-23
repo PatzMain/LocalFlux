@@ -33,9 +33,15 @@ src/
     registry.ts         # ProviderRegistry (youtube, spotify, twitter_x, tiktok, direct)
     youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
     spotify/            # Spotify adapter (spotify: URI normalizer, SpotSaver API metadata resolver, oEmbed fallback, album/playlist tracklist mapping, MP3 audio-only enforcement)
-    twitter/            # Twitter/X adapter (x.com, twitter.com, t.co support, status ID extractor, publish.twitter.com compatibility, and MP3/MP4 format generation)
-    tiktok/             # TikTok adapter (video path validator, regex ID extractor, vm.tiktok.com and vt.tiktok.com support, and MP3/MP4 format generation)
+    twitter/            # Twitter/X adapter (x.com, twitter.com, t.co support, status ID extractor, publish.twitter.com/FxTwitter/Syndication native resolution extractor, and bulletproof fallback)
+    tiktok/             # TikTok adapter (video path validator, regex ID extractor, vm/vt.tiktok.com shortlinks, TikWM API native resolution parsing, watermark-free direct MP4/MP3 fallback)
     direct/             # Direct audio/video URLs
+  
+## Media Extraction & Bulletproof Fallback Engine
+- **Native Resolution Extraction**: No hardcoded `1080p` or `720p` presets. Preserves exact native dimensions and aspect ratios for portrait and vertical videos (e.g. `720x1280`, `1080x1920`, or `Original Native`). Relaxed yt-dlp format selector (`-f bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best`) without horizontal `-S res:1080` constraints.
+- **TikTok Direct Stream Fallback (TikWM)**: When yt-dlp encounters anti-bot challenges or IP blocks, queries TikWM API (`https://www.tikwm.com/api/`) for clean, watermark-free direct MP4 (`hdplay`/`play`) and MP3 (`music`) streams.
+- **Twitter/X Direct Stream Fallback (FxTwitter & Syndication)**: If yt-dlp fails on Twitter/X, extracts highest-bitrate video variants from Twitter Syndication (`cdn.syndication.twimg.com/tweet-result`) or FxTwitter API (`api.fxtwitter.com`), streaming directly with FFmpeg transcoding.
+- **Cross-Platform Parity**: Implemented consistently across Android Kotlin (`DownloaderBridge.kt`), Desktop Tauri Rust (`src-tauri/src/commands/download.rs`), Node dev backend (`scripts/dev-backend.ts`), and Frontend IPC (`src/utils/ipc.ts`).
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
     layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)

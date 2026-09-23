@@ -318,30 +318,111 @@ async fn execute_download_pipeline(
 
     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
 
+    let mut fallback_file: Option<PathBuf> = None;
+
     let result = run_supervised_process(
         &bins.ytdlp,
         &arg_refs,
         Some(scratch_dir),
-        Some(token),
+        Some(token.clone()),
         Some(progress_callback),
     )
     .await;
 
-    let _output = match result {
-        Ok(out) => out,
-        Err(err) => {
-            if err.code == AppErrorCode::Cancelled {
+    if result.is_err() || token.is_cancelled() {
+        if token.is_cancelled() {
+            return Err(AppError::new(AppErrorCode::Cancelled, "Download cancelled by user"));
+        }
+
+        // Direct Stream Fallback for TikTok and Twitter
+        if request.provider == "tiktok" {
+            log::info!("yt-dlp encountered an issue for TikTok; initiating direct stream fallback via TikWM");
+            if let Ok(tiktok_info) = crate::providers::tiktok::resolve_tiktok_direct_stream(url).await {
+                let stream_url = if request.format == RequestedFormat::Mp3 && tiktok_info.music_url.is_some() {
+                    tiktok_info.music_url.unwrap()
+                } else {
+                    tiktok_info.stream_url
+                };
+
+                let raw_scratch = scratch_dir.join(format!("direct_tiktok_{}.{}", job_id, if request.format == RequestedFormat::Mp3 { "mp3" } else { "mp4" }));
+                let job_id_clone = job_id.to_string();
+                let app_clone = app.clone();
+                let dl_res = crate::providers::spotify_dl::download_spotify_stream(
+                    &stream_url,
+                    &raw_scratch,
+                    token.clone(),
+                    move |pct, spd, eta, down, tot| {
+                        let store = StateStore::global();
+                        if let Some(mut job) = store.get_job(&job_id_clone) {
+                            job.progress = pct;
+                            job.speed = spd;
+                            job.eta = eta;
+                            job.downloaded_bytes = down;
+                            job.total_bytes = tot;
+                            let _ = store.add_or_update(job.clone());
+                            let _ = app_clone.emit("download-update", &job);
+                        }
+                    },
+                ).await;
+
+                if dl_res.is_ok() && raw_scratch.exists() && raw_scratch.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+                    fallback_file = Some(raw_scratch);
+                }
+            }
+        } else if request.provider == "twitter_x" {
+            log::info!("yt-dlp encountered an issue for Twitter/X; initiating direct stream fallback via Syndication/FxTwitter");
+            if let Ok(twitter_info) = crate::providers::twitter::resolve_twitter_direct_stream(url).await {
+                let raw_scratch = scratch_dir.join(format!("direct_twitter_{}.mp4", job_id));
+                let job_id_clone = job_id.to_string();
+                let app_clone = app.clone();
+                let dl_res = crate::providers::spotify_dl::download_spotify_stream(
+                    &twitter_info.stream_url,
+                    &raw_scratch,
+                    token.clone(),
+                    move |pct, spd, eta, down, tot| {
+                        let store = StateStore::global();
+                        if let Some(mut job) = store.get_job(&job_id_clone) {
+                            job.progress = pct;
+                            job.speed = spd;
+                            job.eta = eta;
+                            job.downloaded_bytes = down;
+                            job.total_bytes = tot;
+                            let _ = store.add_or_update(job.clone());
+                            let _ = app_clone.emit("download-update", &job);
+                        }
+                    },
+                ).await;
+
+                if dl_res.is_ok() && raw_scratch.exists() && raw_scratch.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+                    if request.format == RequestedFormat::Mp3 {
+                        let converted_path = scratch_dir.join(format!("direct_twitter_{}.mp3", job_id));
+                        let p_str = raw_scratch.to_string_lossy();
+                        let c_str = converted_path.to_string_lossy();
+                        let ff_args = vec!["-y", "-i", p_str.as_ref(), "-vn", "-c:a", "libmp3lame", "-q:a", "2", c_str.as_ref()];
+                        if run_supervised_process::<fn(String)>(&bins.ffmpeg, &ff_args, Some(scratch_dir), None, None).await.is_ok() {
+                            fallback_file = Some(converted_path);
+                        } else {
+                            fallback_file = Some(raw_scratch);
+                        }
+                    } else {
+                        fallback_file = Some(raw_scratch);
+                    }
+                }
+            }
+        }
+
+        if fallback_file.is_none() {
+            if let Err(err) = result {
+                if let Some(ref details) = err.details {
+                    return Err(map_ytdlp_error(details));
+                }
                 return Err(err);
             }
-            if let Some(ref details) = err.details {
-                return Err(map_ytdlp_error(details));
-            }
-            return Err(err);
         }
-    };
+    }
 
     // Find produced file in scratch directory
-    let mut produced_file: Option<PathBuf> = None;
+    let mut produced_file: Option<PathBuf> = fallback_file;
     let expected_ext = match request.format {
         RequestedFormat::Mp3 => "mp3",
         RequestedFormat::Mp4 => "mp4",

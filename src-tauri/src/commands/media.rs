@@ -53,7 +53,7 @@ pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {
                 Ok(mut info) => {
                     info.provider = "twitter_x".to_string();
                     if info.formats.is_empty() {
-                        info.formats = twitter::get_twitter_formats();
+                        info.formats = twitter::get_twitter_formats(None);
                     }
                     Ok(info)
                 }
@@ -77,7 +77,7 @@ pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {
                 Ok(mut info) => {
                     info.provider = "tiktok".to_string();
                     if info.formats.is_empty() {
-                        info.formats = tiktok::get_tiktok_formats();
+                        info.formats = tiktok::get_tiktok_formats(None);
                     }
                     Ok(info)
                 }

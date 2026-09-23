@@ -56,6 +56,75 @@ export function normalizeTwitterUrl(urlStr: string): string | null {
 }
 
 /**
+ * Generates Twitter Syndication token for unofficial public tweet-result endpoint.
+ */
+function getSyndicationToken(id: string): string {
+  try {
+    return ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Attempts to resolve Twitter media metadata and native video variants directly.
+ */
+async function fetchTwitterSyndication(
+  statusId: string,
+  timeoutMs = 6000
+): Promise<{ title: string; author?: string; thumbnail?: string; resolution?: string; duration?: number } | null> {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const token = getSyndicationToken(statusId);
+    const url = `https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=${token}`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data) return null;
+
+    const author = data.user?.name ? `${data.user.name} (@${data.user.screen_name || ""})` : undefined;
+    const title = data.text ? data.text.slice(0, 100) : `Twitter/X Post (${statusId})`;
+
+    let thumbnail: string | undefined = undefined;
+    let resolution: string | undefined = undefined;
+    let duration: number | undefined = undefined;
+
+    const mediaList = data.mediaDetails || (data.video ? [data.video] : []);
+    const videoMedia = mediaList.find((m: any) => m.type === "video" || m.video_info);
+
+    if (videoMedia) {
+      thumbnail = videoMedia.media_url_https || videoMedia.poster;
+      if (videoMedia.original_info?.width && videoMedia.original_info?.height) {
+        resolution = `${videoMedia.original_info.width}x${videoMedia.original_info.height}`;
+      }
+      if (videoMedia.video_info?.duration_millis) {
+        duration = Math.round(videoMedia.video_info.duration_millis / 1000);
+      }
+      if (!resolution && Array.isArray(videoMedia.video_info?.variants)) {
+        // Find highest bitrate mp4 variant and extract resolution from URL if present
+        const mp4s = videoMedia.video_info.variants.filter((v: any) => v.content_type === "video/mp4");
+        mp4s.sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+        for (const variant of mp4s) {
+          const match = variant.url?.match(/\/vid\/(?:avc1\/)?(\d+x\d+)\//);
+          if (match && match[1]) {
+            resolution = match[1];
+            break;
+          }
+        }
+      }
+    }
+
+    return { title, author, thumbnail, resolution, duration };
+  } catch (err) {
+    console.warn("[TwitterXProvider] Syndication fetch failed:", err);
+    return null;
+  }
+}
+
+/**
  * Resolves Twitter/X metadata via the public oEmbed endpoint.
  * Always sends twitter.com URLs as publish.twitter.com does not support x.com.
  */
@@ -123,8 +192,7 @@ export class TwitterXProvider implements MediaProvider {
             ...backendInfo,
             provider: "twitter_x",
             formats: backendInfo.formats?.length ? backendInfo.formats : [
-              { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
-              { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+              { format_id: "best-mp4", ext: "mp4", resolution: "Original / Native" },
               { format_id: "best-mp3", ext: "mp3" },
             ],
           };
@@ -136,23 +204,28 @@ export class TwitterXProvider implements MediaProvider {
 
     const canonicalUrl = statusId ? `https://twitter.com/i/web/status/${statusId}` : trimmed;
 
-    // 1. Client-side oEmbed resolution (public endpoint, CORS enabled)
-    const oembed = await fetchTwitterOEmbed(canonicalUrl);
+    // 1. Try Twitter Syndication API for real native dimensions
+    const syndication = statusId ? await fetchTwitterSyndication(statusId) : null;
 
-    // 2. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
+    // 2. Client-side oEmbed resolution fallback
+    const oembed = syndication ? null : await fetchTwitterOEmbed(canonicalUrl);
+
+    // 3. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
     try {
       const ipcInfo = await safeInvoke<MediaInfo>("resolve_media", {
         url: canonicalUrl,
       });
       if (ipcInfo && ipcInfo.title && ipcInfo.title !== "Twitter/X Media") {
+        const nativeRes = syndication?.resolution || ipcInfo.formats?.find(f => f.ext === "mp4")?.resolution || "Original / Native";
         return {
           ...ipcInfo,
           provider: "twitter_x",
-          title: oembed?.title || ipcInfo.title,
-          author: oembed?.author || ipcInfo.author,
+          title: syndication?.title || oembed?.title || ipcInfo.title,
+          author: syndication?.author || oembed?.author || ipcInfo.author,
+          thumbnail: syndication?.thumbnail || ipcInfo.thumbnail,
+          duration: syndication?.duration || ipcInfo.duration,
           formats: ipcInfo.formats?.length ? ipcInfo.formats : [
-            { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
-            { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+            { format_id: "best-mp4", ext: "mp4", resolution: nativeRes },
             { format_id: "best-mp3", ext: "mp3" },
           ],
         };
@@ -161,20 +234,21 @@ export class TwitterXProvider implements MediaProvider {
       console.warn("[TwitterXProvider] Backend resolve_media failed:", err);
     }
 
-    // 3. Deterministic fallback so the UI always has a resolvable preview card
+    // 4. Deterministic fallback with real resolution if discovered
+    const detectedRes = syndication?.resolution || "Original / Native";
     return {
       url: canonicalUrl,
       provider: "twitter_x",
-      title: oembed?.title || (statusId ? `Twitter/X Post (${statusId})` : "Twitter/X Post"),
-      author: oembed?.author,
-      thumbnail: oembed?.thumbnail,
+      title: syndication?.title || oembed?.title || (statusId ? `Twitter/X Post (${statusId})` : "Twitter/X Post"),
+      author: syndication?.author || oembed?.author,
+      thumbnail: syndication?.thumbnail || oembed?.thumbnail,
+      duration: syndication?.duration,
       formats: [
-        { format_id: "best-mp4", ext: "mp4", resolution: "1080p" },
-        { format_id: "720-mp4", ext: "mp4", resolution: "720p" },
+        { format_id: "best-mp4", ext: "mp4", resolution: detectedRes },
         { format_id: "best-mp3", ext: "mp3" },
       ],
-      description: oembed?.author
-        ? `Post by ${oembed.author}`
+      description: syndication?.author || oembed?.author
+        ? `Post by ${syndication?.author || oembed?.author}`
         : "Twitter/X media post",
     };
   }

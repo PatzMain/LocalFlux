@@ -68,13 +68,18 @@ describe("Provider Engine & Registry", () => {
       await expect(tx.resolve("https://x.com/someuser")).rejects.toThrow(/does not point to a specific Twitter\/X post/);
     });
 
-    it("resolves valid status URL returning both MP3 and MP4 formats", async () => {
+    it("resolves valid status URL returning both MP3 and MP4 formats with native resolution info", async () => {
       const tx = new TwitterXProvider();
       const info = await tx.resolve("https://x.com/user/status/1789123456789012345");
       expect(info.provider).toBe("twitter_x");
       expect(info.title).toContain("1789123456789012345");
-      expect(info.formats.some((f) => f.ext === "mp4")).toBe(true);
-      expect(info.formats.some((f) => f.ext === "mp3")).toBe(true);
+      const mp4Format = info.formats.find((f) => f.ext === "mp4");
+      const mp3Format = info.formats.find((f) => f.ext === "mp3");
+      expect(mp4Format).toBeDefined();
+      expect(mp3Format).toBeDefined();
+      // Should preserve native aspect ratio / original resolution without hardcoded 1080p-only degradation
+      expect(mp4Format?.resolution).toBeDefined();
+      expect(mp4Format?.resolution?.toLowerCase()).toMatch(/native|original|\d+x\d+/);
     });
   });
 
@@ -106,13 +111,18 @@ describe("Provider Engine & Registry", () => {
       await expect(tt.resolve("https://www.tiktok.com/@someuser")).rejects.toThrow(/does not point to a specific TikTok video/);
     });
 
-    it("resolves valid video URL returning both MP3 and MP4 formats", async () => {
+    it("resolves valid video URL returning both MP3 and MP4 formats with native resolution info", async () => {
       const tt = new TikTokProvider();
       const info = await tt.resolve("https://www.tiktok.com/@user/video/7301234567890123456");
       expect(info.provider).toBe("tiktok");
       expect(info.title).toContain("7301234567890123456");
-      expect(info.formats.some((f) => f.ext === "mp4")).toBe(true);
-      expect(info.formats.some((f) => f.ext === "mp3")).toBe(true);
+      const mp4Format = info.formats.find((f) => f.ext === "mp4");
+      const mp3Format = info.formats.find((f) => f.ext === "mp3");
+      expect(mp4Format).toBeDefined();
+      expect(mp3Format).toBeDefined();
+      // Should preserve native resolution without hardcoded 1080p restriction
+      expect(mp4Format?.resolution).toBeDefined();
+      expect(mp4Format?.resolution?.toLowerCase()).toMatch(/native|original|\d+x\d+/);
     });
   });
 
