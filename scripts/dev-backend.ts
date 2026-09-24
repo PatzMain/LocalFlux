@@ -394,10 +394,11 @@ class DevBackendService {
     }
 
     const isSpotify = request.provider === 'spotify' || request.url.includes('spotify.com');
-    const displayTitle = (request.author && request.title)
-      ? `${request.author} - ${request.title}`
+    const author = (request.author && request.author.toLowerCase() !== 'spotify') ? request.author : undefined;
+    const displayTitle = (author && request.title)
+      ? `${author} - ${request.title}`
       : (request.title || 'LocalFlux Media');
-    const cleanTitle = displayTitle.replace(/[^a-zA-Z0-9._ -]/g, '_');
+    const cleanTitle = displayTitle.replace(/[\\/:*?"<>|\0]/g, '_').trim().replace(/^\.+/, '') || 'media';
     const finalFileName = `${cleanTitle}-${jobId.substring(4)}.${request.format}`;
     const outputPath = path.join(targetDir, finalFileName);
 

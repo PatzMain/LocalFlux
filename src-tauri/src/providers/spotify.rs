@@ -98,7 +98,12 @@ pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> 
                             let is_coll = matches!(kind, SpotifyType::Album | SpotifyType::Playlist);
                             let first_item = &items[0];
                             let first_title = first_item.get("title").and_then(|v| v.as_str()).unwrap_or("Spotify Audio");
-                            let first_artist = first_item.get("artist").and_then(|v| v.as_str()).unwrap_or("Spotify");
+                            let raw_artist = first_item.get("artist").and_then(|v| v.as_str()).unwrap_or("");
+                            let first_artist = if !raw_artist.is_empty() && !raw_artist.eq_ignore_ascii_case("spotify") {
+                                Some(raw_artist.to_string())
+                            } else {
+                                None
+                            };
                             let first_thumb = first_item.get("thumbnail").and_then(|v| v.as_str()).map(|s| s.to_string());
                             let first_duration = first_item.get("duration").and_then(|v| v.as_u64());
 
@@ -107,7 +112,12 @@ pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> 
                                 for (idx, item) in items.iter().enumerate() {
                                     let t_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                     let t_title = item.get("title").and_then(|v| v.as_str()).unwrap_or("Track").to_string();
-                                    let t_artist = item.get("artist").and_then(|v| v.as_str()).unwrap_or(first_artist).to_string();
+                                    let item_art = item.get("artist").and_then(|v| v.as_str()).unwrap_or("");
+                                    let t_artist = if !item_art.is_empty() && !item_art.eq_ignore_ascii_case("spotify") {
+                                        item_art.to_string()
+                                    } else {
+                                        first_artist.clone().unwrap_or_default()
+                                    };
                                     let t_album = item.get("album").and_then(|v| v.as_str()).map(|s| s.to_string());
                                     let t_dur = item.get("duration").and_then(|v| v.as_u64()).map(|d| d * 1000);
                                     let t_thumb = item.get("thumbnail").and_then(|v| v.as_str()).map(|s| s.to_string()).or_else(|| first_thumb.clone());
@@ -126,11 +136,16 @@ pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> 
                                 }
 
                                 let coll_name = if kind == SpotifyType::Album { "album" } else { "playlist" };
+                                let disp_title = if let Some(ref a) = first_artist {
+                                    format!("{a} ({first_title})")
+                                } else {
+                                    first_title.to_string()
+                                };
                                 return Ok(MediaInfo {
                                     url: canonical_url,
                                     provider: "spotify".to_string(),
-                                    title: format!("{} ({})", first_artist, first_title),
-                                    author: Some(first_artist.to_string()),
+                                    title: disp_title,
+                                    author: first_artist,
                                     thumbnail: first_thumb,
                                     duration: first_duration,
                                     formats,
@@ -140,15 +155,20 @@ pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> 
                                     tracks: Some(track_items),
                                 });
                             } else {
+                                let desc = if let Some(ref a) = first_artist {
+                                    format!("Spotify Track • {a} - {first_title}")
+                                } else {
+                                    format!("Spotify Track • {first_title}")
+                                };
                                 return Ok(MediaInfo {
                                     url: canonical_url,
                                     provider: "spotify".to_string(),
                                     title: first_title.to_string(),
-                                    author: Some(first_artist.to_string()),
+                                    author: first_artist,
                                     thumbnail: first_thumb,
                                     duration: first_duration,
                                     formats,
-                                    description: Some(format!("Spotify Track • {} - {}", first_artist, first_title)),
+                                    description: Some(desc),
                                     is_collection: Some(false),
                                     collection_type: None,
                                     tracks: None,
@@ -172,7 +192,7 @@ pub async fn resolve_spotify_metadata(url: &str) -> Result<MediaInfo, AppError> 
         url: canonical_url,
         provider: "spotify".to_string(),
         title: format!("Spotify {kind_name} ({id})"),
-        author: Some("Spotify".to_string()),
+        author: None,
         thumbnail: None,
         duration: None,
         formats,
@@ -193,10 +213,11 @@ pub fn verify_spotify_download_allowed() -> Result<(), AppError> {
 
 pub fn build_spotify_search_query(author: Option<&str>, title: Option<&str>, url: &str) -> String {
     let a = author.unwrap_or("").trim();
+    let clean_a = if a.eq_ignore_ascii_case("spotify") { "" } else { a };
     let t = title.unwrap_or("").trim();
 
-    if !a.is_empty() && !t.is_empty() {
-        format!("ytsearch1:{} - {} Official Audio", a, t)
+    if !clean_a.is_empty() && !t.is_empty() {
+        format!("ytsearch1:{} - {} Official Audio", clean_a, t)
     } else if !t.is_empty() {
         format!("ytsearch1:{} Official Audio", t)
     } else {

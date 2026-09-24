@@ -213,3 +213,47 @@ describe("Spotify URI & Registry Normalization (Issues #1 & #2)", () => {
     expect(provider?.name).toBe("Spotify");
   });
 });
+
+describe("Spotify Metadata Filtering & Unicode Preservation", () => {
+  it("never stamps author as 'Spotify' and parses author from embed HTML title", () => {
+    const htmlWithTitle = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>夜に駆ける - song and lyrics by YOASOBI | Spotify</title>
+          <meta property="og:description" content="YOASOBI · Song · 2019" />
+        </head>
+        <body></body>
+      </html>
+    `;
+
+    const parsed = parseSpotifyEmbedHtml(htmlWithTitle);
+    expect(parsed).not.toBeNull();
+    expect(parsed.name).toBe("夜に駆ける");
+    expect(parsed.subtitle).toBe("YOASOBI");
+  });
+
+  it("filters out 'Spotify' as author in entity and spotSaver conversions", () => {
+    const rawEntity = {
+      name: "Stay",
+      subtitle: "Spotify", // Faulty provider name
+    };
+    const media = entityToMediaInfo(rawEntity, "https://open.spotify.com/track/123", {
+      type: "track",
+      id: "123",
+    });
+    expect(media.author).toBeUndefined();
+
+    const spotSaverData = {
+      title: "Stay",
+      artist: "spotify",
+      duration: 150,
+    };
+    const spotSaverMedia = spotSaverToMediaInfo(spotSaverData, "https://open.spotify.com/track/123", {
+      type: "track",
+      id: "123",
+    });
+    expect(spotSaverMedia.author).toBeUndefined();
+  });
+});
+
