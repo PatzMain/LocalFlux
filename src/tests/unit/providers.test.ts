@@ -95,6 +95,7 @@ describe("Provider Engine & Registry", () => {
       expect(isTikTokVideoUrl("https://www.tiktok.com/@user/video/7301234567890123456")).toBe(true);
       expect(isTikTokVideoUrl("https://vm.tiktok.com/ZMabcdefg/")).toBe(true);
       expect(isTikTokVideoUrl("https://vt.tiktok.com/ZMabcdefg/")).toBe(true);
+      expect(isTikTokVideoUrl("https://www.tiktok.com/t/ZT8abc123/")).toBe(true);
       expect(isTikTokVideoUrl("https://www.tiktok.com/@user")).toBe(false);
       expect(isTikTokVideoUrl("https://www.tiktok.com/explore")).toBe(false);
     });
@@ -104,6 +105,7 @@ describe("Provider Engine & Registry", () => {
         "https://www.tiktok.com/video/7301234567890123456"
       );
       expect(normalizeTikTokUrl("https://vm.tiktok.com/ZMabcdefg/")).toBe("https://vm.tiktok.com/ZMabcdefg/");
+      expect(normalizeTikTokUrl("https://www.tiktok.com/t/ZT8abc123/")).toBe("https://www.tiktok.com/t/ZT8abc123/");
     });
 
     it("rejects non-video URLs when resolving", async () => {

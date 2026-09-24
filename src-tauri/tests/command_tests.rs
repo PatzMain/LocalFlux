@@ -131,17 +131,20 @@ fn test_tiktok_url_detection_and_normalization() {
     let desktop_url = "https://www.tiktok.com/@user/video/7301234567890123456?is_from_webapp=1";
     let short_vm = "https://vm.tiktok.com/ZMabcdefg/";
     let short_vt = "https://vt.tiktok.com/ZMhijklmn/";
+    let app_share_t = "https://www.tiktok.com/t/ZT8abc123/";
     let mobile_v = "https://m.tiktok.com/v/7301234567890123456.html";
     let profile_url = "https://www.tiktok.com/@user";
 
     assert!(is_tiktok_url(desktop_url));
     assert!(is_tiktok_url(short_vm));
     assert!(is_tiktok_url(short_vt));
+    assert!(is_tiktok_url(app_share_t));
     assert!(is_tiktok_url(mobile_v));
     assert!(is_tiktok_url(profile_url));
 
     assert!(is_tiktok_video_url(desktop_url));
     assert!(is_tiktok_video_url(short_vm));
+    assert!(is_tiktok_video_url(app_share_t));
     assert!(is_tiktok_video_url(mobile_v));
     assert!(!is_tiktok_video_url(profile_url), "Profile URL should not be marked as a video URL");
 
@@ -151,6 +154,9 @@ fn test_tiktok_url_detection_and_normalization() {
     let norm_short = normalize_tiktok_url_sync(short_vm).expect("Should accept short link");
     assert_eq!(norm_short, "https://vm.tiktok.com/ZMabcdefg/");
 
+    let norm_app_share = normalize_tiktok_url_sync(app_share_t).expect("Should accept app share link");
+    assert_eq!(norm_app_share, "https://www.tiktok.com/t/ZT8abc123/");
+
     // Profile URL should fail normalization
     assert!(normalize_tiktok_url_sync(profile_url).is_err());
 
@@ -158,4 +164,5 @@ fn test_tiktok_url_detection_and_normalization() {
     assert_eq!(extract_tiktok_id(mobile_v), Some("7301234567890123456".to_string()));
     assert_eq!(detect_provider(desktop_url), "tiktok");
     assert_eq!(detect_provider(short_vm), "tiktok");
+    assert_eq!(detect_provider(app_share_t), "tiktok");
 }

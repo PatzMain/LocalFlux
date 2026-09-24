@@ -28,15 +28,21 @@ pub fn is_tiktok_video_url(url: &str) -> bool {
         return true;
     }
 
-    // 2. Direct video paths: /video/<id>, /t/<id>, or mobile /v/<id>.html
-    let video_re = Regex::new(r"/(?:video|t|v)/(\d{5,25})").unwrap();
+    // 2. App share links (tiktok.com/t/<code-or-id>)
+    let app_share_re = Regex::new(r"(?i)tiktok\.com/t/[a-zA-Z0-9_-]+").unwrap();
+    if app_share_re.is_match(trimmed) {
+        return true;
+    }
+
+    // 3. Direct video paths: /video/<id>, /t/<id>, or mobile /v/<id>.html
+    let video_re = Regex::new(r"/(?:video|v|t)/(\d{5,25})").unwrap();
     video_re.is_match(trimmed)
 }
 
 /// Extracts numeric video ID from supported TikTok video URLs.
 pub fn extract_video_id(url: &str) -> Option<String> {
     let trimmed = url.trim();
-    let re = Regex::new(r"/(?:video|t|v)/(\d{5,25})").unwrap();
+    let re = Regex::new(r"/(?:video|v|t)/(\d{5,25})").unwrap();
     re.captures(trimmed).and_then(|caps| {
         caps.get(1).map(|m| m.as_str().to_string())
     })
@@ -61,14 +67,14 @@ pub fn normalize_tiktok_url_sync(url: &str) -> Result<String, AppError> {
         return Ok(format!("https://www.tiktok.com/video/{}", id));
     }
 
-    // Short links (vm.tiktok.com, vt.tiktok.com)
+    // Short links (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/...)
     Ok(trimmed.to_string())
 }
 
-/// Asynchronously resolves HTTP redirects for TikTok short links (vm.tiktok.com / vt.tiktok.com).
+/// Asynchronously resolves HTTP redirects for TikTok short links (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/...).
 pub async fn resolve_tiktok_redirect(url: &str) -> Option<String> {
     let trimmed = url.trim();
-    let short_re = Regex::new(r"(?i)^https?://(?:vm|vt)\.tiktok\.com/").unwrap();
+    let short_re = Regex::new(r"(?i)^https?://(?:(?:www\.|m\.)?tiktok\.com/t/|(?:vm|vt)\.tiktok\.com/)").unwrap();
     if !short_re.is_match(trimmed) {
         return None;
     }
@@ -120,7 +126,7 @@ pub struct TikTokDirectInfo {
     pub resolution: String,
 }
 
-/// Resolves a TikTok video to a direct MP4/MP3 stream URL via TikWM API.
+/// Resolves a TikTok video to a direct MP4/MP3 stream URL via TikWM API with 1.1s rate-limit retry.
 pub async fn resolve_tiktok_direct_stream(url: &str) -> Result<TikTokDirectInfo, AppError> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
@@ -130,24 +136,36 @@ pub async fn resolve_tiktok_direct_stream(url: &str) -> Result<TikTokDirectInfo,
     let encoded_url: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
     let post_body = format!("url={encoded_url}&hd=1");
 
-    let res = client
-        .post("https://www.tikwm.com/api/")
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(post_body)
-        .send()
-        .await
-        .map_err(|e| AppError::new(crate::errors::AppErrorCode::DownloadFailed, format!("Failed to query TikWM: {e}")))?;
+    let query_api = |client: &reqwest::Client, body: &str| {
+        let req = client
+            .post("https://www.tikwm.com/api/")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(body.to_string());
+        async move {
+            let res = req.send().await
+                .map_err(|e| AppError::new(crate::errors::AppErrorCode::DownloadFailed, format!("Failed to query TikWM: {e}")))?;
 
-    if !res.status().is_success() {
-        return Err(AppError::new(crate::errors::AppErrorCode::DownloadFailed, format!("TikWM returned HTTP {}", res.status())));
+            if !res.status().is_success() {
+                return Err(AppError::new(crate::errors::AppErrorCode::DownloadFailed, format!("TikWM returned HTTP {}", res.status())));
+            }
+
+            let json: serde_json::Value = res.json().await
+                .map_err(|e| AppError::new(crate::errors::AppErrorCode::ExtractionFailed, format!("Failed to parse TikWM JSON: {e}")))?;
+            Ok(json)
+        }
+    };
+
+    let mut json = query_api(&client, &post_body).await?;
+    let code = json.get("code").and_then(|c| c.as_i64()).unwrap_or(-1);
+    let msg = json.get("msg").and_then(|m| m.as_str()).unwrap_or("");
+    if code == -1 && msg.to_lowercase().contains("limit") {
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        json = query_api(&client, &post_body).await?;
     }
 
-    let json: serde_json::Value = res.json().await
-        .map_err(|e| AppError::new(crate::errors::AppErrorCode::ExtractionFailed, format!("Failed to parse TikWM JSON: {e}")))?;
-
     if json.get("code").and_then(|c| c.as_i64()).unwrap_or(-1) != 0 {
-        let msg = json.get("msg").and_then(|m| m.as_str()).unwrap_or("TikWM returned error");
-        return Err(AppError::new(crate::errors::AppErrorCode::ExtractionFailed, msg.to_string()));
+        let err_msg = json.get("msg").and_then(|m| m.as_str()).unwrap_or("TikWM returned error");
+        return Err(AppError::new(crate::errors::AppErrorCode::ExtractionFailed, err_msg.to_string()));
     }
 
     let data = json.get("data").ok_or_else(|| {
@@ -162,7 +180,16 @@ pub async fn resolve_tiktok_direct_stream(url: &str) -> Result<TikTokDirectInfo,
 
     let music_url = data.get("music").and_then(|s| s.as_str()).map(|s| s.to_string());
     let title = data.get("title").and_then(|s| s.as_str()).unwrap_or("TikTok Video").to_string();
-    let author = data.get("author").and_then(|a| a.get("nickname")).and_then(|n| n.as_str()).map(|s| s.to_string());
+    let author = data.get("author").and_then(|a| {
+        let nickname = a.get("nickname").and_then(|n| n.as_str());
+        let unique_id = a.get("unique_id").and_then(|u| u.as_str());
+        match (nickname, unique_id) {
+            (Some(nick), Some(uid)) if !uid.is_empty() => Some(format!("{nick} (@{uid})")),
+            (Some(nick), _) => Some(nick.to_string()),
+            (None, Some(uid)) => Some(format!("@{uid}")),
+            _ => None,
+        }
+    });
     let thumbnail = data.get("origin_cover").or_else(|| data.get("cover")).and_then(|s| s.as_str()).map(|s| s.to_string());
     let duration = data.get("duration").and_then(|d| d.as_u64());
 

@@ -177,8 +177,40 @@ pub async fn resolve_twitter_direct_stream(url: &str) -> Result<TwitterDirectInf
         }
     }
 
-    // 2. Direct media redirection fallback (d.fxtwitter.com)
-    let d_url = format!("https://d.fxtwitter.com/i/status/{status_id}");
+    // 2. Try VxTwitter API fallback
+    let vx_url = format!("https://api.vxtwitter.com/Twitter/status/{status_id}");
+    if let Ok(res) = client.get(&vx_url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .send().await
+    {
+        if res.status().is_success() {
+            if let Ok(json) = res.json::<serde_json::Value>().await {
+                let title = json.get("text").and_then(|t| t.as_str()).unwrap_or("Twitter/X Video").to_string();
+                let author = json.get("user_name").and_then(|n| n.as_str()).map(|s| s.to_string());
+                
+                if let Some(media_list) = json.get("media_extended").and_then(|m| m.as_array()) {
+                    for m in media_list {
+                        let m_type = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                        if m_type == "video" || m_type == "gif" {
+                            if let Some(url) = m.get("url").and_then(|u| u.as_str()) {
+                                return Ok(TwitterDirectInfo {
+                                    stream_url: url.to_string(),
+                                    title,
+                                    author,
+                                    thumbnail: m.get("thumbnail_url").and_then(|t| t.as_str()).map(|s| s.to_string()),
+                                    duration: m.get("duration_millis").and_then(|d| d.as_f64()).map(|d| (d / 1000.0).round() as u64),
+                                    resolution: "Original / Native".to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Direct media redirection fallback (d.fxtwitter.com with .mp4 suffix)
+    let d_url = format!("https://d.fxtwitter.com/i/status/{status_id}.mp4");
     Ok(TwitterDirectInfo {
         stream_url: d_url,
         title: format!("Twitter/X Post ({status_id})"),

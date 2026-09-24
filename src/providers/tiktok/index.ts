@@ -15,7 +15,7 @@ export function extractTikTokVideoId(urlStr: string): string | null {
   const trimmed = urlStr.trim();
   if (!trimmed) return null;
 
-  // /video/<id> or /t/<id>
+  // /video/<id> or /t/<id-numeric>
   const videoMatch = trimmed.match(/\/(?:video|t)\/(\d{5,25})/);
   if (videoMatch && videoMatch[1]) return videoMatch[1];
 
@@ -39,13 +39,17 @@ export function isTikTokVideoUrl(urlStr: string): boolean {
     return true;
   }
 
+  // App share links (tiktok.com/t/<code-or-id>)
+  if (/tiktok\.com\/t\/[a-zA-Z0-9_-]+/i.test(trimmed)) {
+    return true;
+  }
+
   // Direct video paths
-  return /\/(?:video|t|v)\/\d{5,25}/i.test(trimmed);
+  return /\/(?:video|v)\/\d{5,25}/i.test(trimmed);
 }
 
 /**
- * Normalizes a TikTok video URL to its canonical form.
- * Short links (vm.tiktok.com) are returned as-is until backend or redirect resolution.
+ * Normalizes a TikTok video URL to its canonical form: https://www.tiktok.com/video/<id>
  */
 export function normalizeTikTokUrl(urlStr: string): string {
   const trimmed = urlStr.trim();
@@ -57,11 +61,11 @@ export function normalizeTikTokUrl(urlStr: string): string {
 }
 
 /**
- * Fetches TikTok metadata and direct streams via public TikWM API.
+ * Fetches TikTok metadata and direct streams via public TikWM API with rate-limit retry.
  */
 async function fetchTikTokTikWM(
   videoUrl: string,
-  timeoutMs = 6000
+  timeoutMs = 7000
 ): Promise<{
   title: string;
   author?: string;
@@ -70,22 +74,35 @@ async function fetchTikTokTikWM(
   resolution?: string;
   size?: number;
 } | null> {
-  try {
+  const doFetch = async () => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://www.tikwm.com/api/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: `url=${encodeURIComponent(videoUrl)}&hd=1`,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      clearTimeout(timeoutId);
+      return null;
+    }
+  };
 
-    const res = await fetch("https://www.tikwm.com/api/", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: `url=${encodeURIComponent(videoUrl)}&hd=1`,
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+  try {
+    let json = await doFetch();
+    if (json && json.code === -1 && typeof json.msg === "string" && json.msg.includes("Limit")) {
+      // Free Api Limit: 1 request/second backoff
+      await new Promise((r) => setTimeout(r, 1100));
+      json = await doFetch();
+    }
 
-    if (!res.ok) return null;
-    const json = await res.json();
     if (!json || json.code !== 0 || !json.data) return null;
 
     const data = json.data;
@@ -172,7 +189,7 @@ export class TikTokProvider implements MediaProvider {
     const tikwm = await fetchTikTokTikWM(canonicalUrl);
 
     // 2. Client-side oEmbed resolution fallback
-    const oembed = tikwm ? null : await fetchTikTokOEmbed(canonicalUrl);
+    const oembed = tikwm ? null : ((await fetchTikTokOEmbed(trimmed)) ?? (await fetchTikTokOEmbed(canonicalUrl)));
 
     // 3. Fallback / enrichment via native IPC (Tauri backend or Node dev-backend)
     try {

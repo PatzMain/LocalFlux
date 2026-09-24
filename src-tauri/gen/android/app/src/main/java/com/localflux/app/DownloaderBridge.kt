@@ -196,7 +196,8 @@ class DownloaderBridge(
                     isTikTok = true
                 }
                 spotifyTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
-                spotifyArtist = metaObj.optString("author").takeIf { it.isNotBlank() }
+                val rawAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
+                spotifyArtist = if (rawAuthor != null && !rawAuthor.equals("spotify", ignoreCase = true)) rawAuthor else null
                 spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
                 twitterAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
                 tikTokTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
@@ -493,26 +494,35 @@ class DownloaderBridge(
         cacheDir: File,
         displayLabel: String
     ): File {
-        val conn = java.net.URL("https://www.tikwm.com/api/").openConnection() as java.net.HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-        conn.connectTimeout = 12000
-        conn.readTimeout = 12000
-        conn.doOutput = true
+        val queryTikWM: () -> JSONObject = {
+            val conn = java.net.URL("https://www.tikwm.com/api/").openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.doOutput = true
 
-        val encodedUrl = java.net.URLEncoder.encode(url, "UTF-8")
-        val body = "url=$encodedUrl&hd=1"
-        conn.outputStream.use { os ->
-            os.write(body.toByteArray(Charsets.UTF_8))
+            val encodedUrl = java.net.URLEncoder.encode(url, "UTF-8")
+            val body = "url=$encodedUrl&hd=1"
+            conn.outputStream.use { os ->
+                os.write(body.toByteArray(Charsets.UTF_8))
+            }
+
+            if (conn.responseCode !in 200..299) {
+                throw IOException("TikWM API returned HTTP ${conn.responseCode}")
+            }
+
+            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(resp)
         }
 
-        if (conn.responseCode !in 200..299) {
-            throw IOException("TikWM API returned HTTP ${conn.responseCode}")
+        var json = queryTikWM()
+        if (json.optInt("code", -1) == -1 && json.optString("msg", "").contains("limit", ignoreCase = true)) {
+            Thread.sleep(1100)
+            json = queryTikWM()
         }
 
-        val resp = conn.inputStream.bufferedReader().use { it.readText() }
-        val json = JSONObject(resp)
         if (json.optInt("code", -1) != 0) {
             throw IOException(json.optString("msg", "TikWM extraction failed"))
         }
@@ -604,8 +614,38 @@ class DownloaderBridge(
             android.util.Log.w("LocalFlux", "FxTwitter API error: ${fxErr.message}")
         }
 
+        // VxTwitter API fallback
         if (streamUrl.isNullOrBlank()) {
-            streamUrl = "https://d.fxtwitter.com/i/status/$cleanId"
+            try {
+                val vxConn = java.net.URL("https://api.vxtwitter.com/Twitter/status/$cleanId").openConnection() as java.net.HttpURLConnection
+                vxConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                vxConn.connectTimeout = 10000
+                vxConn.readTimeout = 10000
+                if (vxConn.responseCode in 200..299) {
+                    val resp = vxConn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(resp)
+                    val mediaList = json.optJSONArray("media_extended")
+                    if (mediaList != null) {
+                        for (i in 0 until mediaList.length()) {
+                            val m = mediaList.getJSONObject(i)
+                            val mType = m.optString("type")
+                            if (mType == "video" || mType == "gif") {
+                                val u = m.optString("url")
+                                if (u.isNotBlank()) {
+                                    streamUrl = u
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (vxErr: Throwable) {
+                android.util.Log.w("LocalFlux", "VxTwitter API error: ${vxErr.message}")
+            }
+        }
+
+        if (streamUrl.isNullOrBlank()) {
+            streamUrl = "https://d.fxtwitter.com/i/status/$cleanId.mp4"
         }
 
         val isMp3 = format.equals("mp3", ignoreCase = true)
@@ -642,7 +682,8 @@ class DownloaderBridge(
         displayLabel: String
     ): File {
         val cleanTitle = spotifyTitle.trim()
-        val cleanArtist = spotifyArtist.trim()
+        val rawArtist = spotifyArtist.trim()
+        val cleanArtist = if (rawArtist.equals("spotify", ignoreCase = true)) "" else rawArtist
         if (cleanTitle.isEmpty()) {
             throw IllegalArgumentException("Cannot download Spotify track: Track title is missing")
         }
@@ -650,12 +691,13 @@ class DownloaderBridge(
         // 1. Resolve direct download URL via SpotSaver API
         val directUrl = resolveSpotifyStreamUrl(cleanTitle, cleanArtist)
 
-        // 2. Stream into raw scratch file
-        val cleanName = if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
-            "$cleanArtist - $cleanTitle".replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+        // 2. Stream into raw scratch file preserving full Unicode in filename
+        val baseName = if (cleanArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+            "$cleanArtist - $cleanTitle"
         } else {
-            cleanTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+            cleanTitle
         }
+        val cleanName = sanitizeFilename("$baseName.mp3").removeSuffix(".mp3")
         val rawFile = File(cacheDir, "raw_${jobId}.mp3")
         val finalFile = File(cacheDir, "$cleanName.mp3")
 
@@ -688,7 +730,9 @@ class DownloaderBridge(
 
         val getIdBody = JSONObject().apply {
             put("title", title)
-            put("artist", artist)
+            if (artist.isNotBlank() && !artist.equals("spotify", ignoreCase = true)) {
+                put("artist", artist)
+            }
         }.toString()
 
         getIdConn.outputStream.use { os ->
@@ -703,7 +747,7 @@ class DownloaderBridge(
         val getIdJson = JSONObject(getIdResp)
         val videoId = getIdJson.optString("videoId")
         if (videoId.isNullOrBlank()) {
-            throw IOException("Could not locate audio match for '$artist - $title'")
+            throw IOException("Could not locate audio match for '${if (artist.isNotBlank()) "$artist - " else ""}$title'")
         }
 
         // Step 2: POST https://spotsaver.net/api/download/
@@ -719,7 +763,7 @@ class DownloaderBridge(
         val dlBody = JSONObject().apply {
             put("videoId", videoId)
             put("format", "mp3")
-            put("title", if (artist.isNotBlank()) "$artist - $title" else title)
+            put("title", if (artist.isNotBlank() && !artist.equals("spotify", ignoreCase = true)) "$artist - $title" else title)
         }.toString()
 
         dlConn.outputStream.use { os ->
@@ -746,14 +790,42 @@ class DownloaderBridge(
     }
 
     private fun streamHttpFile(streamUrl: String, destFile: File, jobId: String, displayLabel: String) {
-        val conn = java.net.URL(streamUrl).openConnection() as java.net.HttpURLConnection
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-        conn.connectTimeout = 15000
-        conn.readTimeout = 60000
-        conn.connect()
+        var currentUrl = streamUrl
+        var hops = 0
+        var conn: java.net.HttpURLConnection
+        while (true) {
+            val u = java.net.URL(currentUrl)
+            conn = u.openConnection() as java.net.HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            conn.connectTimeout = 15000
+            conn.readTimeout = 60000
+            conn.connect()
 
-        if (conn.responseCode !in 200..299) {
-            throw IOException("Audio stream failed with HTTP ${conn.responseCode}")
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location") ?: throw IOException("Redirect status $code without Location header")
+                currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) {
+                    loc
+                } else {
+                    java.net.URL(u, loc).toString()
+                }
+                hops++
+                conn.disconnect()
+                if (hops > 5) {
+                    throw IOException("Too many redirects: $hops")
+                }
+                continue
+            }
+            if (code !in 200..299) {
+                throw IOException("Media stream failed with HTTP $code")
+            }
+            val cType = conn.contentType?.lowercase() ?: ""
+            if (cType.contains("text/html") || cType.contains("application/xhtml+xml")) {
+                conn.disconnect()
+                throw IOException("Server returned web page instead of media stream ($cType)")
+            }
+            break
         }
 
         val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -822,34 +894,44 @@ class DownloaderBridge(
     ) {
         try {
             if (!file.exists() || file.length() == 0L) return
-            val tag = ByteArray(128)
-            tag[0] = 'T'.code.toByte()
-            tag[1] = 'A'.code.toByte()
-            tag[2] = 'G'.code.toByte()
-            val titleBytes = title.toByteArray(Charsets.ISO_8859_1)
-            System.arraycopy(titleBytes, 0, tag, 3, minOf(titleBytes.size, 30))
-            val artistBytes = artist.toByteArray(Charsets.ISO_8859_1)
-            System.arraycopy(artistBytes, 0, tag, 33, minOf(artistBytes.size, 30))
-            val albumBytes = (album ?: "").toByteArray(Charsets.ISO_8859_1)
-            System.arraycopy(albumBytes, 0, tag, 63, minOf(albumBytes.size, 30))
-            tag[127] = 255.toByte()
+            val cleanTitle = title.trim()
+            val cleanArtist = if (artist.equals("spotify", ignoreCase = true)) "" else artist.trim()
+            val cleanAlbum = (album ?: "").trim()
 
-            java.io.RandomAccessFile(file, "rw").use { raf ->
-                if (raf.length() >= 128) {
-                    raf.seek(raf.length() - 128)
-                    val existing = ByteArray(3)
-                    raf.readFully(existing)
-                    if (existing[0] == 'T'.code.toByte() && existing[1] == 'A'.code.toByte() && existing[2] == 'G'.code.toByte()) {
-                        raf.seek(raf.length() - 128)
-                    } else {
-                        raf.seek(raf.length())
-                    }
-                } else {
-                    raf.seek(raf.length())
-                }
-                raf.write(tag)
+            // Tag with FFmpeg preserving complete UTF-8 Unicode ID3v2.3 tags
+            val taggedFile = File(file.parentFile, "tagged_${file.name}")
+            val cmd = ArrayList<String>()
+            cmd.add("-y")
+            cmd.add("-i")
+            cmd.add(file.absolutePath)
+            cmd.add("-codec")
+            cmd.add("copy")
+            cmd.add("-id3v2_version")
+            cmd.add("3")
+            if (cleanTitle.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("title=$cleanTitle")
             }
-        } catch (_: Throwable) {
+            if (cleanArtist.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("artist=$cleanArtist")
+            }
+            if (cleanAlbum.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("album=$cleanAlbum")
+            }
+            cmd.add(taggedFile.absolutePath)
+
+            if (runFFmpeg(cmd) && taggedFile.exists() && taggedFile.length() > 0L) {
+                if (taggedFile.renameTo(file)) {
+                    return
+                }
+                taggedFile.copyTo(file, overwrite = true)
+                taggedFile.delete()
+                return
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("LocalFlux", "FFmpeg ID3 tagging failed: ${t.message}", t)
         }
     }
 
