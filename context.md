@@ -39,8 +39,19 @@ src/
   
 ## Media Extraction & Bulletproof Fallback Engine
 - **Native Resolution Extraction**: No hardcoded `1080p` or `720p` presets. Preserves exact native dimensions and aspect ratios for portrait and vertical videos (e.g. `720x1280`, `1080x1920`, or `Original Native`). Relaxed yt-dlp format selector (`-f bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best`) without horizontal `-S res:1080` constraints.
-- **TikTok Direct Stream Fallback (TikWM)**: When yt-dlp encounters anti-bot challenges or IP blocks, queries TikWM API (`https://www.tikwm.com/api/`) for clean, watermark-free direct MP4 (`hdplay`/`play`) and MP3 (`music`) streams.
-- **Twitter/X Direct Stream Fallback (FxTwitter & Syndication)**: If yt-dlp fails on Twitter/X, extracts highest-bitrate video variants from Twitter Syndication (`cdn.syndication.twimg.com/tweet-result`) or FxTwitter API (`api.fxtwitter.com`), streaming directly with FFmpeg transcoding.
+- **Storage Directory Dialog**: Tauri v2 capability permissions (`dialog:allow-open`, `dialog:allow-save`) enabled in `default.json` with native folder picker (`tauri_plugin_dialog::DialogExt`) implemented in `select_download_directory` for desktop, alongside SAF directory picker for Android.
+- **Spotify Metadata & Unicode Tagging**:
+  - Waterfall prioritization parses Spotify embed HTML (`__NEXT_DATA__`, `<title>` tags `Song - song and lyrics by Artist`, `og:description`) before oEmbed.
+  - Strict author filter drops `"Spotify"` provider label as artist across frontend (`parser.ts`, `index.ts`), backend Rust (`spotify.rs`), and Android (`DownloaderBridge.kt`).
+  - Android MP3 tagging utilizes FFmpeg ID3v2.3 with full UTF-8 Unicode support (`-metadata title=... -metadata artist=...`), replacing legacy 128-byte Latin-1 ID3v1 writer to prevent `???` question mark corruption.
+  - Filename sanitization preserves Japanese, Cyrillic, Korean, accented characters, and smart quotes across all platforms.
+- **TikTok Direct Stream Fallback (TikWM)**:
+  - Extended regex supports `/t/[a-zA-Z0-9_-]+` share links alongside `vm.tiktok.com`, `vt.tiktok.com`, and `/video/<id>`.
+  - Automatic 1.1s rate-limit retry backoff implemented across TypeScript, Rust, and Android when TikWM returns `code: -1` rate limit error.
+  - Multi-hop redirect streaming follows cross-protocol 301/302/303/307/308 redirects up to 5 hops.
+- **Twitter/X Direct Stream Fallback (FxTwitter & Syndication)**:
+  - Resilient cascading extraction: FxTwitter API -> VxTwitter API (`api.vxtwitter.com`) -> direct `.mp4` endpoint (`d.fxtwitter.com/i/status/{id}.mp4`).
+  - Validates response `Content-Type`, immediately aborting and falling back if server serves `text/html`.
 - **Cross-Platform Parity**: Implemented consistently across Android Kotlin (`DownloaderBridge.kt`), Desktop Tauri Rust (`src-tauri/src/commands/download.rs`), Node dev backend (`scripts/dev-backend.ts`), and Frontend IPC (`src/utils/ipc.ts`).
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
