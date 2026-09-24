@@ -98,11 +98,19 @@ pub async fn get_directory_presets() -> Result<Vec<DirectoryPreset>, AppError> {
 
 #[tauri::command]
 pub async fn select_download_directory(app: tauri::AppHandle) -> Result<Option<String>, AppError> {
-    use tauri_plugin_dialog::DialogExt;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |folder_path| {
-        let res = folder_path.map(|p| p.to_string());
-        let _ = tx.send(res);
-    });
-    rx.await.map_err(|e| AppError::new(crate::errors::AppErrorCode::UnknownError, format!("Dialog cancelled or failed: {e}")))
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog().file().pick_folder(move |folder_path| {
+            let res = folder_path.map(|p| p.to_string());
+            let _ = tx.send(res);
+        });
+        rx.await.map_err(|e| AppError::new(crate::errors::AppErrorCode::UnknownError, format!("Dialog cancelled or failed: {e}")))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Ok(None)
+    }
 }
