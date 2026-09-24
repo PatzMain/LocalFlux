@@ -4,6 +4,23 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-09-24
+
+### Fixed
+- **Desktop Storage Location Selection**: Added missing Tauri v2 capabilities (`dialog:allow-open`, `dialog:allow-save`) to `default.json` and implemented the native directory picker in `select_download_directory`, resolving silent failure when choosing download storage folders on desktop.
+- **Spotify Metadata & Unicode Preservation**:
+  - Reordered metadata waterfall so embed HTML parsing runs before oEmbed, extracting true track titles and artists from `__NEXT_DATA__`, `<title>` tags (`Song - song and lyrics by Artist`), and `og:description`.
+  - Filtered out `"Spotify"` provider label from being recorded as the song artist.
+  - Replaced legacy 128-byte Latin-1 ID3v1 Android tagging with FFmpeg ID3v2.3 UTF-8 tagging (`-metadata title=... -metadata artist=...`), preventing `???` question mark corruption on non-ASCII characters (Japanese, Cyrillic, Korean, smart quotes).
+  - Updated filename sanitization to preserve Unicode characters across all platforms.
+- **TikTok Converter Reliability & Share Links**:
+  - Added support for mobile app share links (`tiktok.com/t/<alphanumeric>`) alongside `vm.tiktok.com`, `vt.tiktok.com`, and canonical video paths.
+  - Implemented automatic 1.1s rate-limit backoff retry across TypeScript, Rust, and Android when TikWM returns rate-limit error `code: -1`.
+- **Twitter/X Direct Stream Resilience**:
+  - Added secondary VxTwitter API fallback (`api.vxtwitter.com`) and ensured direct fallback URLs use `.mp4` extensions (`d.fxtwitter.com/i/status/{id}.mp4`).
+  - Added HTML `Content-Type` validation to immediately reject HTML responses instead of saving invalid video files.
+  - Upgraded Android HTTP streaming to follow multi-hop 301/302/303/307/308 redirects across protocols up to 5 hops.
+
 ## [0.3.3] - 2026-09-23
 
 ### Added
