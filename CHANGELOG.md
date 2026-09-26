@@ -4,6 +4,24 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-09-26
+
+### Added
+- **Native Twitch VOD & Clip Downloader (Non-yt-dlp Engine)**:
+  - Custom zero-yt-dlp parser querying Twitch GraphQL API (`gql.twitch.tv`) with public client identification to acquire authorized `PlaybackAccessToken` signatures without user credentials.
+  - Usher HLS master manifest resolution (`usher.ttvnw.net/vod/v2/{id}.m3u8`) parsing all available multi-bitrate stream qualities (1080p60 Source, 720p60, 480p, 360p, 160p, and audio_only).
+  - Twitch Clip support resolving direct high-speed CloudFront MP4 video streams via `VideoAccessToken_Clip`.
+  - High-performance direct FFmpeg remuxing (`-c copy` for lossless MP4 video downloads at up to 35x+ stream speed) and pristine MP3 audio extraction with ID3 tagging.
+  - Graceful error detection and user guidance for subscriber-only VODs (`vod_manifest_restricted`) and unavailable broadcasts.
+- **Official Twitch Brand Asset & Converter Integration**:
+  - Added official Twitch SVG vector icon to `BrandIcons.tsx`.
+  - Seamlessly integrated Twitch URL detection (`twitch.tv/videos/*`, `twitch.tv/*/clip/*`, `clips.twitch.tv/*`) into the universal Converter view, active Downloads monitor, and persistent History view.
+  - URL validation guards to reject channel homepages or live broadcasts with actionable user guidance.
+- **Cross-Platform Parity**:
+  - Desktop: Native Rust provider (`src-tauri/src/providers/twitch.rs`) with Usher HLS stream acquisition and FFmpeg subprocess management.
+  - Android: Native Kotlin engine (`DownloaderBridge.kt`) with `downloadTwitchDirect` and `resolveTwitchStreamUrl` utilizing mobile FFmpeg `ProcessBuilder` and Storage Access Framework (SAF).
+  - Development: Integrated Twitch direct stream handling into `scripts/dev-backend.ts` for Vite development.
+
 ## [0.3.4] - 2026-09-24
 
 ### Fixed
