@@ -4,6 +4,18 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-09-26
+
+### Fixed
+- **Twitch Mobile App Share Links & Channel Video Paths**:
+  - Resolved URL validation failure when pasting Twitch mobile app share links (`https://www.twitch.tv/<channel>/v/<id>?sr=a`) and channel-prefixed paths (`https://www.twitch.tv/<channel>/video/<id>`).
+  - Added universal pattern recognition across Frontend TypeScript, Desktop Rust backend, and Android Kotlin bridge to support:
+    - Mobile share paths (`/<channel>/v/<id>`) with share query parameters (`?sr=a`, `?t=...`).
+    - Mobile web subdomains (`m.twitch.tv/...`).
+    - Player embeds (`player.twitch.tv/?video=<id>`).
+    - Channel schedule broadcast links (`/<channel>/schedule?vodID=<id>`).
+  - Automatic normalization ensures all VOD variations canonicalize to `https://www.twitch.tv/videos/<id>`.
+
 ## [0.4.0] - 2026-09-26
 
 ### Added
