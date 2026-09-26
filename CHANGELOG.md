@@ -4,21 +4,21 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-09-26
+
+### Fixed
+- **Android Twitch VOD HLS Segment Streaming**:
+  - Implemented `downloadHlsStream` in `DownloaderBridge.kt` using native Android `HttpURLConnection` to stream HLS `.ts` video segments into local scratch storage (`raw.ts`), fixing `"failed to download or remux"` on mobile devices where bundled `libffmpeg.so` cannot open direct HTTPS URLs.
+  - Added non-blocking asynchronous draining of stdout and stderr in `runFFmpeg` to eliminate Android OS pipe buffer deadlocks on multi-gigabyte streams.
+  - Added resolution variant matching in `resolveTwitchStreamUrl` so user quality selections (1080p, 720p, 480p, or Audio Only MP3) download the matching stream.
+
 ## [0.4.1] - 2026-09-26
 
 ### Fixed
 - **Twitch Mobile App Share Links & Channel Video Paths**:
   - Resolved URL validation failure when pasting Twitch mobile app share links (`https://www.twitch.tv/<channel>/v/<id>?sr=a`) and channel-prefixed paths (`https://www.twitch.tv/<channel>/video/<id>`).
-  - Added universal pattern recognition across Frontend TypeScript, Desktop Rust backend, and Android Kotlin bridge to support:
-    - Mobile share paths (`/<channel>/v/<id>`) with share query parameters (`?sr=a`, `?t=...`).
-    - Mobile web subdomains (`m.twitch.tv/...`).
-    - Player embeds (`player.twitch.tv/?video=<id>`).
-    - Channel schedule broadcast links (`/<channel>/schedule?vodID=<id>`).
+  - Added universal pattern recognition across Frontend TypeScript, Desktop Rust backend, and Android Kotlin bridge to support mobile share paths (`/<channel>/v/<id>`), mobile web subdomains (`m.twitch.tv/...`), player embeds (`player.twitch.tv/?video=<id>`), and schedule broadcast links.
   - Automatic normalization ensures all VOD variations canonicalize to `https://www.twitch.tv/videos/<id>`.
-- **Android Twitch HLS Segment Streaming & FFmpeg Pipe Deadlock**:
-  - Implemented `downloadHlsStream` in `DownloaderBridge.kt` using native Android `HttpURLConnection` to stream HLS `.ts` segments into local scratch storage (`raw.ts`), resolving failure where bundled `libffmpeg.so` rejected direct HTTPS URLs due to missing network protocols.
-  - Added asynchronous draining for `ProcessBuilder` stdout and stderr in `runFFmpeg` to prevent Android OS pipe deadlocks on multi-gigabyte streams.
-  - Added quality-matching variant selection in `resolveTwitchStreamUrl` so users can choose between 1080p, 720p, 480p, and MP3 audio.
 
 ## [0.4.0] - 2026-09-26
 
