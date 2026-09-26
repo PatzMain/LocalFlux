@@ -254,7 +254,7 @@ export const SettingsView: React.FC = () => {
                   Auto-Purge Temp Files
                 </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Immediately delete scratch files on download completion or cancel.
+                  Immediately delete scratch files on download completion.
                 </p>
               </div>
               <input
@@ -264,6 +264,28 @@ export const SettingsView: React.FC = () => {
                   updateSettings({
                     ...settings,
                     auto_cleanup_temp: e.target.checked,
+                  })
+                }
+                className="size-5 rounded-lg border-white/20 bg-slate-950 text-sky-500 focus:ring-sky-400/50 cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.08]">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-white truncate">
+                  Save Partial Downloads on Cancel
+                </p>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Keep and finalize downloaded media parts (MP3/MP4) if a download is cancelled.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.keep_partial_on_cancel ?? true}
+                onChange={(e) =>
+                  updateSettings({
+                    ...settings,
+                    keep_partial_on_cancel: e.target.checked,
                   })
                 }
                 className="size-5 rounded-lg border-white/20 bg-slate-950 text-sky-500 focus:ring-sky-400/50 cursor-pointer"

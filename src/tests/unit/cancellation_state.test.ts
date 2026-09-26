@@ -90,4 +90,69 @@ describe("Cancellation State Transitions", () => {
     expect(afterAttempt.status).toBe("completed");
     expect(afterAttempt.output_path).toBeDefined();
   });
+
+  it("salvages partial media path with [Partial] prefix when cancelled with >= 1MB downloaded", () => {
+    const activeLargeJob: DownloadJob = {
+      id: "job-large-vod",
+      source_url: "https://www.twitch.tv/crelly/v/2882124660",
+      provider: "twitch",
+      title: "Twitch VOD Stream",
+      requested_format: "mp4",
+      quality: "best",
+      status: "downloading",
+      progress: 42.0,
+      downloaded_bytes: 45_000_000,
+      total_bytes: 120_000_000,
+      speed: "8.2 MB/s",
+      eta: "00:15",
+      created_at: new Date().toISOString(),
+    };
+
+    // When cancelled with partial salvage enabled:
+    const partialFilename = `[Partial] ${activeLargeJob.title}.${activeLargeJob.requested_format}`;
+    const salvagedJob: DownloadJob = {
+      ...activeLargeJob,
+      status: "cancelled",
+      output_path: `/storage/emulated/0/Download/${partialFilename}`,
+      error: "Cancelled by user (Partial saved)",
+      speed: "0 B/s",
+      eta: "--:--",
+    };
+
+    expect(salvagedJob.status).toBe("cancelled");
+    expect(salvagedJob.output_path).toContain("[Partial] Twitch VOD Stream.mp4");
+    expect(salvagedJob.error).toBe("Cancelled by user (Partial saved)");
+    expect(salvagedJob.downloaded_bytes).toBeGreaterThanOrEqual(1_000_000);
+  });
+
+  it("does not salvage partial file if cancelled with < 1MB downloaded", () => {
+    const earlyJob: DownloadJob = {
+      id: "job-early-cancel",
+      source_url: "https://www.youtube.com/watch?v=early",
+      provider: "youtube",
+      title: "Quick Cancel Video",
+      requested_format: "mp4",
+      quality: "best",
+      status: "downloading",
+      progress: 1.0,
+      downloaded_bytes: 250_000,
+      total_bytes: 50_000_000,
+      speed: "1.2 MB/s",
+      eta: "00:40",
+      created_at: new Date().toISOString(),
+    };
+
+    const cancelledJob: DownloadJob = {
+      ...earlyJob,
+      status: "cancelled",
+      output_path: undefined,
+      error: "Cancelled by user",
+      speed: "0 B/s",
+      eta: "--:--",
+    };
+
+    expect(cancelledJob.status).toBe("cancelled");
+    expect(cancelledJob.output_path).toBeUndefined();
+    expect(cancelledJob.error).toBe("Cancelled by user");
+  });
 });

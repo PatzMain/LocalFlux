@@ -196,6 +196,7 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           title: req.title,
           author: req.author,
           album: req.album,
+          keep_partial: req.keep_partial ?? true,
         });
         const resStr = bridge.startDownloadWithMeta
           ? bridge.startDownloadWithMeta(
@@ -619,7 +620,14 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       const target = all.find((j) => j.id === jobId);
       if (target) {
         target.status = "cancelled";
-        target.error = "Cancelled by user";
+        if (target.downloaded_bytes >= 1_000_000) {
+          const ext = target.requested_format || "mp4";
+          target.output_path = `/storage/emulated/0/Download/[Partial] ${target.title.replace(/[\\/*?:"<>|]/g, "_")}.${ext}`;
+          target.error = "Cancelled by user (Partial saved)";
+        } else {
+          target.output_path = undefined;
+          target.error = "Cancelled by user";
+        }
         saveStoredMockJobs(all);
         emitMockEvent("download-update", { ...target });
       }

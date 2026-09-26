@@ -88,6 +88,8 @@ pub struct DownloadRequest {
     pub format: RequestedFormat,
     pub quality: RequestedQuality,
     pub output_dir: Option<String>,
+    #[serde(default)]
+    pub keep_partial: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

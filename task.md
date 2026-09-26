@@ -150,5 +150,16 @@
   - [x] 17.4 Pass requested `quality` into `resolveTwitchStreamUrl` for resolution matching <!-- id: 17.4 -->
   - [x] 17.5 Build signed release APK and verify signatures <!-- id: 17.5 -->
 
+- [x] 18. Partial Media Retention on Cancellation <!-- id: 18 -->
+  - [x] 18.1 Add `keep_partial_on_cancel` to settings types and store (`src/types/index.ts`, `src/stores/settingsStore.ts`) <!-- id: 18.1 -->
+  - [x] 18.2 Add "Save Partial Downloads on Cancel" toggle in `SettingsView.tsx` <!-- id: 18.2 -->
+  - [x] 18.3 Pass `keep_partial` in `DownloadRequest` and update `downloadStore.ts` history retention <!-- id: 18.3 -->
+  - [x] 18.4 Implement partial stream preservation and FFmpeg remuxing on cancel in `DownloaderBridge.kt` <!-- id: 18.4 -->
+  - [x] 18.5 Implement partial stream salvage and FFmpeg remuxing on cancel in Desktop Rust `commands/download.rs` & `storage.rs` <!-- id: 18.5 -->
+  - [x] 18.6 Update dev backend mock/IPC parity in `scripts/dev-backend.ts` and `src/utils/ipc.ts` <!-- id: 18.6 -->
+  - [x] 18.7 Add unit tests for partial settings and store retention <!-- id: 18.7 -->
+  - [x] 18.8 Verify `npm run build`, `npm run test`, and assemble signed APK (`build-apk.ps1`) <!-- id: 18.8 -->
+
+
 
 

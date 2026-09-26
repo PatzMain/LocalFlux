@@ -56,6 +56,11 @@ src/
   - VOD playback access token & Usher master playlist (`usher.ttvnw.net/vod/v2/{id}.m3u8`) parsing with full resolution ladder (1080p60 Source down to 160p, and `audio_only`).
   - Clip playback token & direct MP4 stream extraction from Amazon CloudFront CDN.
   - Supervised local FFmpeg HLS stream copy (`-c copy -movflags +faststart`) and MP3 transcoding (`-acodec libmp3lame`) with real-time progress parsing without yt-dlp.
+- **Partial Media Retention on Cancellation**:
+  - Automatically salvages and retains partially downloaded media (MP3/MP4) on user cancellation across all platforms if $\ge 1\text{ MB}$ of valid media was downloaded.
+  - User-configurable toggle in Settings: `"Save Partial Downloads on Cancel"` (`keep_partial_on_cancel`, default `true`).
+  - Container-level repair via local FFmpeg using `-err_detect ignore_err` (`-c copy -movflags +faststart` for MP4, LAME transcode for MP3) ensuring playable files up to the cancellation timestamp.
+  - Finalized directly into the user's destination folder / SAF as `[Partial] <Title>.<ext>` and recorded in Download History.
 - **Cross-Platform Parity**: Implemented consistently across Android Kotlin (`DownloaderBridge.kt`), Desktop Tauri Rust (`src-tauri/src/commands/download.rs`), Node dev backend (`scripts/dev-backend.ts`), and Frontend IPC (`src/utils/ipc.ts`).
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)

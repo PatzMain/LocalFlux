@@ -5,11 +5,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub download_directory: String,
     pub max_concurrent_downloads: usize,
     pub auto_cleanup_temp: bool,
+    #[serde(default = "default_true")]
+    pub keep_partial_on_cancel: bool,
 }
 
 impl Default for AppSettings {
@@ -18,6 +24,7 @@ impl Default for AppSettings {
             download_directory: String::new(),
             max_concurrent_downloads: 1,
             auto_cleanup_temp: true,
+            keep_partial_on_cancel: true,
         }
     }
 }

@@ -56,6 +56,7 @@ export interface DownloadRequest {
   format: MediaFormatType;
   quality: MediaQuality;
   output_dir?: string;
+  keep_partial?: boolean;
 }
 
 export interface DownloadJob {
@@ -83,6 +84,7 @@ export interface AppSettings {
   download_directory: string;
   max_concurrent_downloads: number;
   auto_cleanup_temp: boolean;
+  keep_partial_on_cancel?: boolean;
 }
 
 export interface SystemInfo {

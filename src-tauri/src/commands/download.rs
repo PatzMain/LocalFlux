@@ -150,6 +150,15 @@ pub async fn start_download(
             return;
         }
 
+        let keep_partial = request.keep_partial.unwrap_or_else(|| {
+            crate::commands::storage::SettingsStore::global()
+                .get()
+                .keep_partial_on_cancel
+        });
+        let requested_format = request.format;
+        let req_title = request.title.clone();
+        let req_author = request.author.clone();
+
         let res = execute_download_pipeline(
             &app_clone,
             &job_id_clone,
@@ -162,6 +171,27 @@ pub async fn start_download(
         .await;
 
         CancellationRegistry::global().unregister(&job_id_clone);
+
+        let mut partial_salvaged_path: Option<String> = None;
+        if let Err(ref err) = res {
+            if err.code == AppErrorCode::Cancelled && keep_partial {
+                let bins = BinaryPaths::discover();
+                if let Ok(Some(salvaged)) = salvage_partial_file(
+                    &bins.ffmpeg,
+                    &scratch_dir,
+                    &target_dir,
+                    &job_id_clone,
+                    &requested_format,
+                    req_title.as_deref(),
+                    req_author.as_deref(),
+                )
+                .await
+                {
+                    partial_salvaged_path = Some(salvaged);
+                }
+            }
+        }
+
         cleanup_incomplete_files(&scratch_dir, &job_id_clone);
         let _ = fs::remove_dir_all(&scratch_dir);
 
@@ -178,10 +208,16 @@ pub async fn start_download(
                 Err(err) => {
                     if err.code == AppErrorCode::Cancelled {
                         current_job.status = JobStatus::Cancelled;
+                        if let Some(salvaged_path) = partial_salvaged_path {
+                            current_job.output_path = Some(salvaged_path);
+                            current_job.error = Some("Cancelled by user (Partial saved)".to_string());
+                        } else {
+                            current_job.error = Some("Cancelled by user".to_string());
+                        }
                     } else {
                         current_job.status = JobStatus::Failed;
+                        current_job.error = Some(err.message);
                     }
-                    current_job.error = Some(err.message);
                 }
             }
             let _ = store.add_or_update(current_job.clone());
@@ -190,6 +226,113 @@ pub async fn start_download(
     });
 
     Ok(job)
+}
+
+async fn salvage_partial_file(
+    ffmpeg_bin: &str,
+    scratch_dir: &Path,
+    target_dir: &Path,
+    job_id: &str,
+    format: &RequestedFormat,
+    title: Option<&str>,
+    author: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    if !scratch_dir.exists() {
+        return Ok(None);
+    }
+
+    // Find any media files in scratch_dir >= 1 MB
+    let mut candidates: Vec<(PathBuf, u64)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(scratch_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    let len = meta.len();
+                    if len >= 1_000_000 {
+                        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+                        if ext == "part" || ext == "ts" || ext == "mp4" || ext == "webm" || ext == "m4a" || ext == "mp3" || name.contains(job_id) {
+                            candidates.push((path, len));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+
+    // Sort by largest candidate file
+    candidates.sort_by(|a, b| b.1.cmp(&a.1));
+    let (best_candidate, _) = &candidates[0];
+
+    let target_ext = match format {
+        RequestedFormat::Mp3 => "mp3",
+        RequestedFormat::Mp4 => "mp4",
+    };
+
+    let base_name = if let Some(t) = title {
+        if let Some(a) = author {
+            format!("{a} - {t}")
+        } else {
+            t.to_string()
+        }
+    } else {
+        format!("LocalFlux_{job_id}")
+    };
+
+    let partial_filename = format!("[Partial] {}.{}", sanitize_filename(&base_name), target_ext);
+    let output_in_scratch = scratch_dir.join(format!("salvaged_partial_{}.{}", job_id, target_ext));
+
+    let best_candidate_str = best_candidate.to_string_lossy();
+    let output_in_scratch_str = output_in_scratch.to_string_lossy();
+
+    let ff_args: Vec<&str> = match format {
+        RequestedFormat::Mp4 => {
+            vec![
+                "-y",
+                "-err_detect", "ignore_err",
+                "-i", best_candidate_str.as_ref(),
+                "-c", "copy",
+                "-movflags", "+faststart",
+                output_in_scratch_str.as_ref(),
+            ]
+        }
+        RequestedFormat::Mp3 => {
+            vec![
+                "-y",
+                "-err_detect", "ignore_err",
+                "-i", best_candidate_str.as_ref(),
+                "-vn",
+                "-c:a", "libmp3lame",
+                "-b:a", "192k",
+                output_in_scratch_str.as_ref(),
+            ]
+        }
+    };
+
+    let ff_res = run_supervised_process::<fn(String)>(
+        ffmpeg_bin,
+        &ff_args,
+        Some(scratch_dir),
+        None,
+        None,
+    )
+    .await;
+
+    let final_src = if ff_res.is_ok() && output_in_scratch.exists() && output_in_scratch.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+        output_in_scratch
+    } else {
+        best_candidate.clone()
+    };
+
+    let final_dest = resolve_unique_path(&target_dir.join(partial_filename));
+    atomic_move_or_copy(&final_src, &final_dest)?;
+
+    Ok(Some(final_dest.to_string_lossy().to_string()))
 }
 
 
@@ -557,7 +700,11 @@ pub async fn cancel_download(app: AppHandle, job_id: String) -> Result<bool, App
     let store = StateStore::global();
     if let Some(mut job) = store.get_job(&job_id) {
         job.status = JobStatus::Cancelled;
-        job.error = Some("Cancelled by user".to_string());
+        job.error = if job.output_path.is_some() {
+            Some("Cancelled by user (Partial saved)".to_string())
+        } else {
+            Some("Cancelled by user".to_string())
+        };
         let _ = store.add_or_update(job.clone());
         let _ = app.emit("download-update", &job);
     }

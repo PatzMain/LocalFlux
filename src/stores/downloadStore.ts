@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isAndroidDownloaderAvailable, safeInvoke, safeListen } from "../utils/ipc";
 import { DownloadJob, DownloadRequest } from "../types";
+import { useSettingsStore } from "./settingsStore";
 
 const STORAGE_KEY = "localflux_download_store";
 
@@ -207,7 +208,14 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   startDownload: async (request: DownloadRequest) => {
-    const job = await safeInvoke<DownloadJob>("start_download", { request });
+    const requestWithPartial: DownloadRequest = {
+      ...request,
+      keep_partial:
+        request.keep_partial !== undefined
+          ? request.keep_partial
+          : useSettingsStore.getState().settings.keep_partial_on_cancel ?? true,
+    };
+    const job = await safeInvoke<DownloadJob>("start_download", { request: requestWithPartial });
 
     // Ensure title, author, thumbnail from request are guaranteed present
     const fullJob: DownloadJob = {
@@ -269,7 +277,11 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         state.history.find((j) => j.id === jobId);
 
       const updatedJob: DownloadJob = target
-        ? { ...target, status: "cancelled", error: "Cancelled by user" }
+        ? {
+            ...target,
+            status: "cancelled",
+            error: target.output_path ? "Cancelled by user (Partial saved)" : "Cancelled by user",
+          }
         : {
             id: jobId,
             source_url: "",

@@ -188,9 +188,14 @@ class DownloaderBridge(
         var twitchTitle: String? = null
         var twitchAuthor: String? = null
 
+        var keepPartial = true
+
         if (!metaJson.isNullOrBlank()) {
             try {
                 val metaObj = JSONObject(metaJson)
+                if (metaObj.has("keep_partial")) {
+                    keepPartial = metaObj.optBoolean("keep_partial", true)
+                }
                 val provider = metaObj.optString("provider")
                 if (provider == "spotify") {
                     isSpotify = true
@@ -426,58 +431,45 @@ class DownloaderBridge(
                         sanitizeFilename(producedFile.name)
                     }
 
-                    // Write to target destination: SD Card SAF URI or Standard Filesystem
-                    val isSaf = outputDirStr?.startsWith("content://") == true
-                    if (isSaf && outputDirStr != null) {
-                        val treeUri = Uri.parse(outputDirStr)
-                        val mimeType = if (isSpotify || format.equals("mp3", ignoreCase = true)) "audio/mpeg" else "video/mp4"
-
-                        val docId = DocumentsContract.getTreeDocumentId(treeUri)
-                        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-
-                        val newDocUri = DocumentsContract.createDocument(
-                            context.contentResolver,
-                            parentDocUri,
-                            mimeType,
-                            finalFileName
-                        ) ?: throw IOException("Failed to create document '$finalFileName' in SAF folder: $outputDirStr")
-
-                        context.contentResolver.openOutputStream(newDocUri)?.use { output ->
-                            producedFile.inputStream().use { input ->
-                                input.copyTo(output)
-                            }
-                        } ?: throw IOException("Failed to open output stream for SAF document")
-
-                        finalOutputPath = newDocUri.toString()
-                        emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", producedFile.length(), producedFile.length(), finalOutputPath)
-                    } else {
-                        // Standard filesystem path (e.g. Internal Storage preset)
-                        val targetDir = if (!outputDirStr.isNullOrBlank()) {
-                            File(outputDirStr)
-                        } else {
-                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                        }
-                        if (!targetDir.exists()) {
-                            targetDir.mkdirs()
-                        }
-
-                        val destFile = resolveUniqueFile(targetDir, finalFileName)
-                        producedFile.copyTo(destFile, overwrite = true)
-                        finalOutputPath = destFile.absolutePath
-
-                        try {
-                            val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-                            mediaScanIntent.data = Uri.fromFile(destFile)
-                            context.sendBroadcast(mediaScanIntent)
-                        } catch (_: Exception) {}
-
-                        emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", destFile.length(), destFile.length(), finalOutputPath)
-                    }
+                    val isAudio = isSpotify || format.equals("mp3", ignoreCase = true)
+                    finalOutputPath = saveFileToDestination(producedFile, finalFileName, outputDirStr, isAudio)
+                    emitEventToFrontend(jobId, "completed", 100f, "Done", "0s", producedFile.length(), producedFile.length(), finalOutputPath)
 
                 } catch (t: Throwable) {
                     val isCancelled = !activeJobIds.contains(jobId) || t.message?.contains("destroy", ignoreCase = true) == true
                     if (isCancelled) {
-                        emitEventToFrontend(jobId, "cancelled", 0f, "Cancelled", "0s", 0, 0, null, "Cancelled by user")
+                        var partialOutputPath: String? = null
+                        if (keepPartial) {
+                            try {
+                                val scratchDir = File(context.cacheDir, "localflux_scratch_$jobId")
+                                val baseTitle = when {
+                                    isSpotify && spotifyTitle != null -> if (spotifyArtist != null) "$spotifyArtist - $spotifyTitle" else spotifyTitle
+                                    isTwitter && twitterAuthor != null -> "Twitter_@${twitterAuthor}_${jobId.take(8)}"
+                                    isTikTok && tikTokTitle != null -> tikTokTitle
+                                    isTwitch && twitchTitle != null -> if (twitchAuthor != null) "$twitchAuthor - $twitchTitle" else twitchTitle
+                                    else -> "Media_${jobId.take(8)}"
+                                }
+                                partialOutputPath = salvagePartialMedia(
+                                    jobId = jobId,
+                                    scratchDir = scratchDir,
+                                    format = format,
+                                    baseTitle = baseTitle,
+                                    outputDirStr = outputDirStr,
+                                    isSpotify = isSpotify,
+                                    spotifyTitle = spotifyTitle,
+                                    spotifyArtist = spotifyArtist,
+                                    spotifyAlbum = spotifyAlbum
+                                )
+                            } catch (e: Throwable) {
+                                android.util.Log.e("LocalFlux", "Failed to salvage partial media for $jobId: ${e.message}", e)
+                            }
+                        }
+
+                        if (partialOutputPath != null) {
+                            emitEventToFrontend(jobId, "cancelled", 100f, "Partial Saved", "0s", 0, 0, partialOutputPath, "Cancelled by user (Partial saved)")
+                        } else {
+                            emitEventToFrontend(jobId, "cancelled", 0f, "Cancelled", "0s", 0, 0, null, "Cancelled by user")
+                        }
                     } else {
                         emitEventToFrontend(jobId, "failed", 0f, "Failed", "0s", 0, 0, null, t.message ?: "Download failed")
                     }
@@ -497,6 +489,137 @@ class DownloaderBridge(
         resJson.put("id", jobId)
         resJson.put("status", "queued")
         return resJson.toString()
+    }
+
+    private fun saveFileToDestination(
+        sourceFile: File,
+        fileName: String,
+        outputDirStr: String?,
+        isAudio: Boolean
+    ): String {
+        val safeFileName = sanitizeFilename(fileName)
+        val isSaf = outputDirStr?.startsWith("content://") == true
+        if (isSaf && outputDirStr != null) {
+            val treeUri = Uri.parse(outputDirStr)
+            val mimeType = if (isAudio) "audio/mpeg" else "video/mp4"
+
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+            val newDocUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocUri,
+                mimeType,
+                safeFileName
+            ) ?: throw IOException("Failed to create document '$safeFileName' in SAF folder: $outputDirStr")
+
+            context.contentResolver.openOutputStream(newDocUri)?.use { output ->
+                sourceFile.inputStream().use { input ->
+                    input.copyTo(output)
+                }
+            } ?: throw IOException("Failed to open output stream for SAF document")
+
+            return newDocUri.toString()
+        } else {
+            val targetDir = if (!outputDirStr.isNullOrBlank()) {
+                File(outputDirStr)
+            } else {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            }
+            if (!targetDir.exists()) {
+                targetDir.mkdirs()
+            }
+
+            val destFile = resolveUniqueFile(targetDir, safeFileName)
+            sourceFile.copyTo(destFile, overwrite = true)
+
+            try {
+                val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
+                mediaScanIntent.data = Uri.fromFile(destFile)
+                context.sendBroadcast(mediaScanIntent)
+            } catch (_: Exception) {}
+
+            return destFile.absolutePath
+        }
+    }
+
+    private fun salvagePartialMedia(
+        jobId: String,
+        scratchDir: File,
+        format: String,
+        baseTitle: String,
+        outputDirStr: String?,
+        isSpotify: Boolean,
+        spotifyTitle: String?,
+        spotifyArtist: String?,
+        spotifyAlbum: String?
+    ): String? {
+        if (!scratchDir.exists()) return null
+
+        val files = scratchDir.listFiles() ?: return null
+        val candidates = files.filter { file ->
+            file.isFile && file.length() >= 1_000_000L && (
+                file.name.endsWith(".part", ignoreCase = true) ||
+                file.name.endsWith(".ts", ignoreCase = true) ||
+                file.name.endsWith(".mp4", ignoreCase = true) ||
+                file.name.endsWith(".m4a", ignoreCase = true) ||
+                file.name.endsWith(".webm", ignoreCase = true) ||
+                file.name.endsWith(".mp3", ignoreCase = true) ||
+                file.name.contains(jobId)
+            )
+        }.sortedByDescending { it.length() }
+
+        if (candidates.isEmpty()) return null
+        val bestCandidate = candidates.first()
+
+        val isAudio = isSpotify || format.equals("mp3", ignoreCase = true)
+        val ext = if (isAudio) ".mp3" else ".mp4"
+        val cleanBase = sanitizeFilename(baseTitle)
+        val partialTargetName = "[Partial] $cleanBase$ext"
+        val salvagedScratchFile = File(scratchDir, "salvaged_partial_$jobId$ext")
+
+        val ffArgs = if (isAudio) {
+            listOf(
+                "-y",
+                "-err_detect", "ignore_err",
+                "-i", bestCandidate.absolutePath,
+                "-vn",
+                "-c:a", "libmp3lame",
+                "-b:a", "192k",
+                salvagedScratchFile.absolutePath
+            )
+        } else {
+            listOf(
+                "-y",
+                "-err_detect", "ignore_err",
+                "-i", bestCandidate.absolutePath,
+                "-c", "copy",
+                "-movflags", "+faststart",
+                salvagedScratchFile.absolutePath
+            )
+        }
+
+        val success = try {
+            runFFmpeg(ffArgs) && salvagedScratchFile.exists() && salvagedScratchFile.length() > 0
+        } catch (e: Throwable) {
+            android.util.Log.w("LocalFlux", "FFmpeg salvage error: ${e.message}")
+            false
+        }
+
+        val finalSource = if (success) salvagedScratchFile else bestCandidate
+
+        if (isSpotify && isAudio && finalSource.exists() && spotifyTitle != null) {
+            try {
+                tagMp3(finalSource, spotifyTitle, spotifyArtist ?: "Unknown Artist", spotifyAlbum)
+            } catch (_: Exception) {}
+        }
+
+        return try {
+            saveFileToDestination(finalSource, partialTargetName, outputDirStr, isAudio)
+        } catch (e: Throwable) {
+            android.util.Log.w("LocalFlux", "Failed saving partial media to destination: ${e.message}")
+            null
+        }
     }
 
     @JavascriptInterface
@@ -882,7 +1005,6 @@ class DownloaderBridge(
             for ((index, chunkUrl) in chunkUrls.withIndex()) {
                 val stillActive = synchronized(activeJobIds) { activeJobIds.contains(jobId) }
                 if (!stillActive) {
-                    targetRawFile.delete()
                     throw InterruptedException("Download cancelled by user")
                 }
 

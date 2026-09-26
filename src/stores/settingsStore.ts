@@ -58,6 +58,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     download_directory: "",
     max_concurrent_downloads: 1,
     auto_cleanup_temp: true,
+    keep_partial_on_cancel: true,
   },
   systemInfo: null,
   displayPath: "No folder selected",

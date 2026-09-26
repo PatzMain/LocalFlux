@@ -551,7 +551,30 @@ class DevBackendService {
     } catch (err: any) {
       if (controller.signal.aborted) {
         job.status = 'cancelled';
-        job.error = 'Cancelled by user';
+        if (outputPath && fs.existsSync(outputPath)) {
+          try {
+            const stats = fs.statSync(outputPath);
+            if (stats.size >= 1_000_000) {
+              const dir = path.dirname(outputPath);
+              const base = path.basename(outputPath);
+              const partialName = base.startsWith('[Partial] ') ? base : `[Partial] ${base}`;
+              const partialPath = path.join(dir, partialName);
+              if (outputPath !== partialPath) {
+                fs.renameSync(outputPath, partialPath);
+                job.output_path = partialPath;
+              }
+              job.error = 'Cancelled by user (Partial saved)';
+            } else {
+              try { fs.unlinkSync(outputPath); } catch {}
+              job.output_path = undefined;
+              job.error = 'Cancelled by user';
+            }
+          } catch {
+            job.error = 'Cancelled by user';
+          }
+        } else {
+          job.error = 'Cancelled by user';
+        }
       } else {
         job.status = 'failed';
         job.error = err.message || 'Download failed';
@@ -837,7 +860,30 @@ class DevBackendService {
     const target = this.jobs.find(j => j.id === jobId);
     if (target) {
       target.status = 'cancelled';
-      target.error = 'Cancelled by user';
+      if (target.output_path && fs.existsSync(target.output_path)) {
+        try {
+          const stats = fs.statSync(target.output_path);
+          if (stats.size >= 1_000_000) {
+            const dir = path.dirname(target.output_path);
+            const base = path.basename(target.output_path);
+            const partialName = base.startsWith('[Partial] ') ? base : `[Partial] ${base}`;
+            const partialPath = path.join(dir, partialName);
+            if (target.output_path !== partialPath) {
+              fs.renameSync(target.output_path, partialPath);
+              target.output_path = partialPath;
+            }
+            target.error = 'Cancelled by user (Partial saved)';
+          } else {
+            try { fs.unlinkSync(target.output_path); } catch {}
+            target.output_path = undefined;
+            target.error = 'Cancelled by user';
+          }
+        } catch {
+          target.error = 'Cancelled by user';
+        }
+      } else {
+        target.error = 'Cancelled by user';
+      }
       this.emitJobUpdate(target);
     }
   }
