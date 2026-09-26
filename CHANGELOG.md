@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Player embeds (`player.twitch.tv/?video=<id>`).
     - Channel schedule broadcast links (`/<channel>/schedule?vodID=<id>`).
   - Automatic normalization ensures all VOD variations canonicalize to `https://www.twitch.tv/videos/<id>`.
+- **Android Twitch HLS Segment Streaming & FFmpeg Pipe Deadlock**:
+  - Implemented `downloadHlsStream` in `DownloaderBridge.kt` using native Android `HttpURLConnection` to stream HLS `.ts` segments into local scratch storage (`raw.ts`), resolving failure where bundled `libffmpeg.so` rejected direct HTTPS URLs due to missing network protocols.
+  - Added asynchronous draining for `ProcessBuilder` stdout and stderr in `runFFmpeg` to prevent Android OS pipe deadlocks on multi-gigabyte streams.
+  - Added quality-matching variant selection in `resolveTwitchStreamUrl` so users can choose between 1080p, 720p, 480p, and MP3 audio.
 
 ## [0.4.0] - 2026-09-26
 

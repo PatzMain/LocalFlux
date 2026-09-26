@@ -712,8 +712,8 @@ class DownloaderBridge(
         val isMp3 = format.equals("mp3", ignoreCase = true)
         val ext = if (isMp3) "mp3" else "mp4"
 
-        // 1. Resolve direct stream URL (HLS playlist for VOD, or MP4 for Clip)
-        val streamUrl = resolveTwitchStreamUrl(url, isMp3)
+        // 1. Resolve direct stream URL (HLS playlist for VOD, or direct MP4 for Clip)
+        val streamUrl = resolveTwitchStreamUrl(url, isMp3, quality)
 
         // 2. Prepare output file names
         val safeTitle = sanitizeFilename(twitchTitle)
@@ -721,39 +721,225 @@ class DownloaderBridge(
         val cleanName = if (safeAuthor.isNotBlank()) "Twitch_${safeAuthor}_${safeTitle}.$ext" else "Twitch_${safeTitle}.$ext"
         val targetFile = File(cacheDir, cleanName)
 
-        updateForegroundService(displayLabel, "Remuxing Twitch stream...", 45)
-        emitEventToFrontend(jobId, "downloading", 45f, "Processing", "--:--", 0, 0, null)
+        val isHls = streamUrl.contains(".m3u8", ignoreCase = true)
 
-        val ffArgs = if (isMp3) {
-            listOf(
-                "-y",
-                "-i", streamUrl,
-                "-vn",
-                "-c:a", "libmp3lame",
-                "-q:a", "2",
-                "-metadata", "title=$twitchTitle",
-                "-metadata", "artist=$twitchAuthor",
-                targetFile.absolutePath
-            )
+        if (isHls) {
+            // HLS Stream (VOD): Download segments via native HTTP into local raw.ts, then remux or transcode locally
+            val rawFile = File(cacheDir, "raw_${jobId}.ts")
+            try {
+                downloadHlsStream(streamUrl, rawFile, jobId, displayLabel)
+
+                if (!rawFile.exists() || rawFile.length() == 0L) {
+                    throw IllegalStateException("Twitch HLS download produced 0 bytes")
+                }
+
+                updateForegroundService(displayLabel, if (isMp3) "Converting to MP3..." else "Finalizing MP4 video...", 92)
+                emitEventToFrontend(jobId, "downloading", 92f, "Processing", "--:--", rawFile.length(), rawFile.length(), null)
+
+                val ffArgs = if (isMp3) {
+                    listOf(
+                        "-y",
+                        "-i", rawFile.absolutePath,
+                        "-vn",
+                        "-c:a", "libmp3lame",
+                        "-q:a", "2",
+                        "-metadata", "title=$twitchTitle",
+                        "-metadata", "artist=$twitchAuthor",
+                        targetFile.absolutePath
+                    )
+                } else {
+                    listOf(
+                        "-y",
+                        "-i", rawFile.absolutePath,
+                        "-c", "copy",
+                        "-movflags", "+faststart",
+                        targetFile.absolutePath
+                    )
+                }
+
+                val success = runFFmpeg(ffArgs)
+                if (success && targetFile.exists() && targetFile.length() > 0L) {
+                    rawFile.delete()
+                    return targetFile
+                }
+
+                // Fallback for MP4: If FFmpeg stream copy failed, rename raw TS as playable fallback
+                if (!isMp3 && rawFile.exists() && rawFile.length() > 0L) {
+                    val fallbackFile = File(cacheDir, if (safeAuthor.isNotBlank()) "Twitch_${safeAuthor}_${safeTitle}.ts" else "Twitch_${safeTitle}.ts")
+                    if (rawFile.renameTo(fallbackFile)) {
+                        return fallbackFile
+                    }
+                }
+
+                throw IllegalStateException("Failed to remux Twitch HLS stream into $ext")
+            } finally {
+                if (rawFile.exists()) {
+                    rawFile.delete()
+                }
+            }
         } else {
-            listOf(
-                "-y",
-                "-i", streamUrl,
-                "-c", "copy",
-                "-movflags", "+faststart",
-                targetFile.absolutePath
-            )
-        }
+            // Direct MP4 URL (Clip): Stream directly via HTTP, then convert or finalize
+            val rawFile = File(cacheDir, "raw_${jobId}.mp4")
+            try {
+                streamHttpFile(streamUrl, rawFile, jobId, displayLabel)
 
-        val success = runFFmpeg(ffArgs)
-        if (success && targetFile.exists() && targetFile.length() > 0L) {
-            return targetFile
-        }
+                if (!rawFile.exists() || rawFile.length() == 0L) {
+                    throw IllegalStateException("Twitch clip download produced 0 bytes")
+                }
 
-        throw IllegalStateException("Failed to download or remux Twitch media stream")
+                if (isMp3) {
+                    updateForegroundService(displayLabel, "Converting to MP3...", 92)
+                    emitEventToFrontend(jobId, "downloading", 92f, "Processing", "--:--", rawFile.length(), rawFile.length(), null)
+                    val ffArgs = listOf(
+                        "-y",
+                        "-i", rawFile.absolutePath,
+                        "-vn",
+                        "-c:a", "libmp3lame",
+                        "-q:a", "2",
+                        "-metadata", "title=$twitchTitle",
+                        "-metadata", "artist=$twitchAuthor",
+                        targetFile.absolutePath
+                    )
+                    if (runFFmpeg(ffArgs) && targetFile.exists() && targetFile.length() > 0L) {
+                        rawFile.delete()
+                        return targetFile
+                    }
+                    throw IllegalStateException("Failed to convert Twitch clip to MP3")
+                } else {
+                    // Remux MP4 with faststart
+                    val ffArgs = listOf(
+                        "-y",
+                        "-i", rawFile.absolutePath,
+                        "-c", "copy",
+                        "-movflags", "+faststart",
+                        targetFile.absolutePath
+                    )
+                    if (runFFmpeg(ffArgs) && targetFile.exists() && targetFile.length() > 0L) {
+                        rawFile.delete()
+                        return targetFile
+                    }
+                    if (rawFile.renameTo(targetFile)) {
+                        return targetFile
+                    }
+                    rawFile.copyTo(targetFile, overwrite = true)
+                    rawFile.delete()
+                    return targetFile
+                }
+            } finally {
+                if (rawFile.exists()) {
+                    rawFile.delete()
+                }
+            }
+        }
     }
 
-    private fun resolveTwitchStreamUrl(url: String, isAudio: Boolean): String {
+    private fun downloadHlsStream(
+        playlistUrl: String,
+        targetRawFile: File,
+        jobId: String,
+        displayLabel: String
+    ) {
+        val conn = java.net.URL(playlistUrl).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 15000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+
+        if (conn.responseCode !in 200..299) {
+            throw IOException("Failed to load HLS variant playlist (HTTP ${conn.responseCode})")
+        }
+
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        val baseUrl = playlistUrl.substringBeforeLast('/') + "/"
+        val chunkUrls = ArrayList<String>()
+
+        for (line in text.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                val fullUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    trimmed
+                } else {
+                    baseUrl + trimmed
+                }
+                chunkUrls.add(fullUrl)
+            }
+        }
+
+        if (chunkUrls.isEmpty()) {
+            throw IllegalStateException("No media segments found in HLS playlist")
+        }
+
+        val totalChunks = chunkUrls.size
+        var downloadedBytes = 0L
+        var lastEmitTime = System.currentTimeMillis()
+        val startTime = System.currentTimeMillis()
+
+        targetRawFile.parentFile?.mkdirs()
+        if (targetRawFile.exists()) targetRawFile.delete()
+
+        targetRawFile.outputStream().use { fos ->
+            val buffer = ByteArray(64 * 1024)
+            for ((index, chunkUrl) in chunkUrls.withIndex()) {
+                val stillActive = synchronized(activeJobIds) { activeJobIds.contains(jobId) }
+                if (!stillActive) {
+                    targetRawFile.delete()
+                    throw InterruptedException("Download cancelled by user")
+                }
+
+                var chunkRetries = 3
+                var chunkSuccess = false
+                while (chunkRetries > 0 && !chunkSuccess) {
+                    try {
+                        val cConn = java.net.URL(chunkUrl).openConnection() as java.net.HttpURLConnection
+                        cConn.connectTimeout = 12000
+                        cConn.readTimeout = 15000
+                        cConn.instanceFollowRedirects = true
+                        cConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+
+                        if (cConn.responseCode in 200..299) {
+                            cConn.inputStream.use { cis ->
+                                var read: Int
+                                while (cis.read(buffer).also { read = it } != -1) {
+                                    fos.write(buffer, 0, read)
+                                    downloadedBytes += read
+                                }
+                            }
+                            chunkSuccess = true
+                        } else {
+                            throw IOException("HTTP ${cConn.responseCode} downloading segment $index")
+                        }
+                    } catch (ce: Exception) {
+                        chunkRetries--
+                        if (chunkRetries == 0) throw ce
+                        Thread.sleep(300)
+                    }
+                }
+
+                val now = System.currentTimeMillis()
+                if (now - lastEmitTime >= 500 || index == totalChunks - 1) {
+                    val pct = (((index + 1).toFloat() / totalChunks.toFloat()) * 90f).coerceAtMost(90f)
+                    val elapsedSec = ((now - startTime) / 1000.0).coerceAtLeast(0.001)
+                    val speedBps = downloadedBytes / elapsedSec
+                    val speedStr = if (speedBps > 1024 * 1024) {
+                        String.format(java.util.Locale.US, "%.1f MB/s", speedBps / (1024.0 * 1024.0))
+                    } else {
+                        String.format(java.util.Locale.US, "%.0f KB/s", speedBps / 1024.0)
+                    }
+                    val estTotalBytes = (downloadedBytes / (index + 1)) * totalChunks
+                    val remBytes = (estTotalBytes - downloadedBytes).coerceAtLeast(0)
+                    val etaSec = if (speedBps > 0) (remBytes / speedBps).toLong() else 0L
+                    val etaStr = String.format(java.util.Locale.US, "%02d:%02d", etaSec / 60, etaSec % 60)
+
+                    updateForegroundService(displayLabel, "Downloading: ${pct.toInt()}% ($speedStr)", pct.toInt())
+                    emitEventToFrontend(jobId, "downloading", pct, speedStr, etaStr, downloadedBytes, estTotalBytes, null)
+                    lastEmitTime = now
+                }
+            }
+            fos.flush()
+        }
+    }
+
+    private fun resolveTwitchStreamUrl(url: String, isAudio: Boolean, quality: String): String {
         val vodMatch = Regex("""(?i)(?:twitch\.tv/(?:(?:[^/?#]+)/v(?:ideo)?|videos)/|player\.twitch\.tv/\?.*?\bvideo=v?|twitch\.tv/[^/?#]+/schedule\?.*?\bvodID=)(\d+)""").find(url)
         if (vodMatch != null) {
             val vodId = vodMatch.groupValues[1]
@@ -804,7 +990,12 @@ class DownloaderBridge(
                 val line = lines[i].trim()
                 if (line.startsWith("http")) {
                     if (firstUrl == null) firstUrl = line
-                    if (isAudio && (lines.getOrNull(i - 1)?.contains("audio", ignoreCase = true) == true)) {
+                    val prevLine = lines.getOrNull(i - 1) ?: ""
+                    if (isAudio && prevLine.contains("audio", ignoreCase = true)) {
+                        selectedUrl = line
+                        break
+                    }
+                    if (!isAudio && quality.isNotBlank() && quality != "best" && prevLine.contains(quality, ignoreCase = true)) {
                         selectedUrl = line
                         break
                     }
@@ -1200,7 +1391,26 @@ class DownloaderBridge(
             env["LD_LIBRARY_PATH"] = if (existingLd.isNotEmpty()) "$nativeLibDir:$existingLd" else nativeLibDir
             pb.redirectErrorStream(true)
             val proc = pb.start()
+
+            // Asynchronously drain stdout and stderr to prevent OS pipe deadlocks on large streams
+            val outputLog = StringBuilder()
+            val drainThread = Thread {
+                try {
+                    proc.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            outputLog.appendLine(line)
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+            drainThread.start()
+
             val exitCode = proc.waitFor()
+            drainThread.join(2000)
+
+            if (exitCode != 0) {
+                android.util.Log.w("LocalFlux", "FFmpeg execution failed with code $exitCode:\n$outputLog")
+            }
             exitCode == 0
         } catch (t: Throwable) {
             android.util.Log.w("LocalFlux", "runFFmpeg failed: ${t.message}", t)

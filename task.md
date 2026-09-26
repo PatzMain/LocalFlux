@@ -143,4 +143,12 @@
   - [x] 16.6 Verify test suite (`npm run test`) and production build (`npm run build`) <!-- id: 16.6 -->
   - [x] 16.7 Update `context.md`, commit changes, and create walkthrough artifact <!-- id: 16.7 -->
 
+- [x] 17. Fix Android Native Twitch HLS Segment Downloading & FFmpeg Pipe Deadlock <!-- id: 17 -->
+  - [x] 17.1 Implement `downloadHlsStream` in `DownloaderBridge.kt` using native `HttpURLConnection` chunk streaming <!-- id: 17.1 -->
+  - [x] 17.2 Update `downloadTwitchDirect` to download segments locally to `raw.ts` before running local `runFFmpeg` <!-- id: 17.2 -->
+  - [x] 17.3 Harden `runFFmpeg` to drain `proc.inputStream` asynchronously to avoid OS pipe buffer deadlocks <!-- id: 17.3 -->
+  - [x] 17.4 Pass requested `quality` into `resolveTwitchStreamUrl` for resolution matching <!-- id: 17.4 -->
+  - [x] 17.5 Build signed release APK and verify signatures <!-- id: 17.5 -->
+
+
 
