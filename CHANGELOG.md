@@ -4,6 +4,19 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-09-26
+
+### Added
+- **Automatic Partial Media Retention on Cancellation**:
+  - Automatically salvages and retains partially downloaded media (MP3 and MP4, including multi-hour Twitch VODs, YouTube videos, and direct streams) when a download is cancelled, provided at least 1 MB of media has been received.
+  - Container-level repair via local FFmpeg using `-err_detect ignore_err` (`-c copy -movflags +faststart` for MP4, LAME audio transcode for MP3) ensuring finalized files are playable up to the exact cancellation timestamp.
+  - Saved directly to user's selected storage location or SD card via Storage Access Framework (SAF) with `[Partial] ` filename prefix.
+  - Full history tracking displaying the saved partial file location and `"Cancelled by user (Partial saved)"` diagnostic badge.
+- **Configurable Settings Toggle**:
+  - Added "Save Partial Downloads on Cancel" preference under Settings > Storage & Downloads (enabled by default).
+- **Cross-Platform Parity**:
+  - Implemented across Android Kotlin bridge (`DownloaderBridge.kt`), Desktop Tauri Rust backend (`src-tauri/src/commands/download.rs`), and browser Dev Backend (`scripts/dev-backend.ts`).
+
 ## [0.4.2] - 2026-09-26
 
 ### Fixed
