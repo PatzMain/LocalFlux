@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
-import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
+import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, TwitchIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
 import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } from "../../types";
@@ -243,6 +243,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     if (lower.includes("spotify")) return <SpotifyIcon className="size-4 text-emerald-500 shrink-0" />;
     if (lower.includes("twitter") || lower.includes("x")) return <TwitterXIcon className="size-3.5 text-slate-100 shrink-0" />;
     if (lower.includes("tiktok")) return <TikTokIcon className="size-3.5 text-cyan-400 shrink-0" />;
+    if (lower.includes("twitch")) return <TwitchIcon className="size-3.5 text-purple-400 shrink-0" />;
     return <DirectMediaIcon className="size-3.5 text-sky-400 shrink-0" />;
   };
 
@@ -269,7 +270,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleResolve()}
-            placeholder="Paste YouTube, Spotify, Twitter/X, TikTok, or direct link..."
+            placeholder="Paste YouTube, Spotify, Twitch, Twitter/X, TikTok, or direct link..."
             className="w-full bg-slate-950/80 text-slate-100 placeholder-slate-500 text-base sm:text-sm rounded-2xl pl-4 pr-24 py-3.5 border border-white/10 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 shadow-inner transition-all duration-150"
           />
 

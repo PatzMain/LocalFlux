@@ -166,3 +166,51 @@ fn test_tiktok_url_detection_and_normalization() {
     assert_eq!(detect_provider(short_vm), "tiktok");
     assert_eq!(detect_provider(app_share_t), "tiktok");
 }
+
+#[test]
+fn test_twitch_url_detection_and_normalization() {
+    use localflux_lib::providers::twitch::{
+        extract_twitch_media, is_twitch_url, normalize_twitch_url_sync, TwitchMedia,
+    };
+
+    let vod_url = "https://www.twitch.tv/videos/2882888067";
+    let clip_domain_url = "https://clips.twitch.tv/TangentialBillowingJalapenoYee";
+    let channel_clip_url = "https://www.twitch.tv/shroud/clip/TangentialBillowingJalapenoYee";
+    let non_media_url = "https://www.twitch.tv/shroud";
+
+    assert!(is_twitch_url(vod_url));
+    assert!(is_twitch_url(clip_domain_url));
+    assert!(is_twitch_url(channel_clip_url));
+    assert!(is_twitch_url(non_media_url));
+
+    assert_eq!(
+        extract_twitch_media(vod_url),
+        Some(TwitchMedia::Vod {
+            id: "2882888067".to_string()
+        })
+    );
+    assert_eq!(
+        extract_twitch_media(clip_domain_url),
+        Some(TwitchMedia::Clip {
+            slug: "TangentialBillowingJalapenoYee".to_string()
+        })
+    );
+    assert_eq!(
+        extract_twitch_media(channel_clip_url),
+        Some(TwitchMedia::Clip {
+            slug: "TangentialBillowingJalapenoYee".to_string()
+        })
+    );
+    assert_eq!(extract_twitch_media(non_media_url), None);
+
+    let norm_vod = normalize_twitch_url_sync(vod_url).expect("Should normalize VOD");
+    assert_eq!(norm_vod, "https://www.twitch.tv/videos/2882888067");
+
+    let norm_clip = normalize_twitch_url_sync(channel_clip_url).expect("Should normalize Clip");
+    assert_eq!(norm_clip, "https://clips.twitch.tv/TangentialBillowingJalapenoYee");
+
+    assert!(normalize_twitch_url_sync(non_media_url).is_err());
+    assert_eq!(detect_provider(vod_url), "twitch");
+    assert_eq!(detect_provider(clip_domain_url), "twitch");
+}
+

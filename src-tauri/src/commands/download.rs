@@ -43,6 +43,8 @@ pub async fn start_download(
 
     let normalized_url = if request.provider == "youtube" {
         normalize_youtube_url(&request.url)?
+    } else if request.provider == "twitch" {
+        crate::providers::twitch::normalize_twitch_url_sync(&request.url)?
     } else if request.provider == "twitter_x" {
         crate::providers::twitter::normalize_twitter_url_sync(&request.url)?
     } else if request.provider == "tiktok" {
@@ -208,6 +210,18 @@ async fn execute_download_pipeline(
         job.status = JobStatus::Downloading;
         let _ = store.add_or_update(job.clone());
         let _ = app.emit("download-update", &job);
+    }
+
+    if request.provider == "twitch" {
+        return crate::providers::twitch::execute_twitch_download(
+            app,
+            job_id,
+            request,
+            scratch_dir,
+            target_dir,
+            token,
+        )
+        .await;
     }
 
     let is_spotify = request.provider == "spotify";

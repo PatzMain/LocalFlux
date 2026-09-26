@@ -11,7 +11,7 @@ import {
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { YouTubeIcon, SpotifyIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
+import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, TwitchIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { useDownloadStore } from "../../stores/downloadStore";
 import { formatBytes } from "../../utils/formatters";
 
@@ -60,6 +60,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     const lower = provider.toLowerCase();
     if (lower.includes("youtube")) return <YouTubeIcon className="size-3.5 text-red-500 shrink-0" />;
     if (lower.includes("spotify")) return <SpotifyIcon className="size-3.5 text-emerald-500 shrink-0" />;
+    if (lower.includes("twitter") || lower.includes("x")) return <TwitterXIcon className="size-3 text-slate-100 shrink-0" />;
+    if (lower.includes("tiktok")) return <TikTokIcon className="size-3 text-cyan-400 shrink-0" />;
+    if (lower.includes("twitch")) return <TwitchIcon className="size-3 text-purple-400 shrink-0" />;
     return <DirectMediaIcon className="size-3 text-sky-400 shrink-0" />;
   };
 

@@ -4,6 +4,7 @@ import { SpotifyProvider } from "./spotify";
 import { DirectMediaProvider } from "./direct";
 import { TwitterXProvider } from "./twitter";
 import { TikTokProvider } from "./tiktok";
+import { TwitchProvider } from "./twitch";
 
 export class ProviderRegistry {
   private providers: Map<string, MediaProvider> = new Map();
@@ -13,6 +14,7 @@ export class ProviderRegistry {
     this.register(new SpotifyProvider());
     this.register(new TwitterXProvider());
     this.register(new TikTokProvider());
+    this.register(new TwitchProvider());
     this.register(new DirectMediaProvider());
   }
 

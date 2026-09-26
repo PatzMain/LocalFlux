@@ -67,6 +67,22 @@ export const TikTokIcon: React.FC<SvgProps> = ({ className, ...props }) => (
 );
 
 /**
+ * Official Twitch Vector Brand Icon (Simple Icons standard)
+ */
+export const TwitchIcon: React.FC<SvgProps> = ({ className, ...props }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    role="img"
+    aria-label="Twitch"
+    className={className}
+    {...props}
+  >
+    <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />
+  </svg>
+);
+
+/**
  * Direct / Global Web Media Icon
  */
 export const DirectMediaIcon: React.FC<SvgProps> = ({ className, ...props }) => (
@@ -87,3 +103,4 @@ export const DirectMediaIcon: React.FC<SvgProps> = ({ className, ...props }) => 
     <path d="M2 12h20" />
   </svg>
 );
+

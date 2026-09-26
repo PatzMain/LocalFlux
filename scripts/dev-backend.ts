@@ -349,6 +349,64 @@ class DevBackendService {
       };
     }
 
+    // Twitch detection
+    if (trimmed.includes('twitch.tv')) {
+      const vodMatch = trimmed.match(/(?:twitch\.tv\/videos\/)(\d+)/i);
+      const clipMatch = trimmed.match(/(?:clips\.twitch\.tv\/|twitch\.tv\/[a-zA-Z0-9_]+\/clip\/)([a-zA-Z0-9_-]+)/i);
+
+      if (vodMatch) {
+        const vodId = vodMatch[1];
+        try {
+          const res = await fetch('https://gql.twitch.tv/gql', {
+            method: 'POST',
+            headers: {
+              'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              query: `query { video(id: "${vodId}") { title thumbnailURLs(height: 360, width: 640) lengthSeconds owner { displayName } description } }`,
+            }),
+          });
+          if (res.ok) {
+            const data: any = await res.json();
+            const v = data?.data?.video;
+            if (v) {
+              return {
+                url: `https://www.twitch.tv/videos/${vodId}`,
+                title: v.title || `Twitch VOD (${vodId})`,
+                author: v.owner?.displayName || 'Twitch Streamer',
+                thumbnail: v.thumbnailURLs?.[0] || 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=480&q=80',
+                duration: v.lengthSeconds || 3600,
+                provider: 'twitch',
+                formats: [
+                  { format_id: '1080p60', ext: 'mp4', resolution: '1080p60 Source' },
+                  { format_id: '720p60', ext: 'mp4', resolution: '720p60' },
+                  { format_id: 'audio_only', ext: 'mp3', resolution: 'Audio Only' },
+                ],
+                description: v.description || 'Twitch VOD Broadcast',
+              };
+            }
+          }
+        } catch (err) {
+          console.warn('[Dev Backend] Twitch GQL fetch failed:', err);
+        }
+      }
+
+      return {
+        url: trimmed,
+        title: 'Twitch Media (Dev Resolution)',
+        author: 'Twitch Streamer',
+        thumbnail: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=480&q=80',
+        duration: 3600,
+        provider: 'twitch',
+        formats: [
+          { format_id: 'best-mp4', ext: 'mp4', resolution: 'Source MP4' },
+          { format_id: 'best-mp3', ext: 'mp3', resolution: 'Audio Only' },
+        ],
+        description: 'Twitch media stream',
+      };
+    }
+
     // Direct Media
     try {
       const headRes = await fetch(trimmed, { method: 'HEAD' });

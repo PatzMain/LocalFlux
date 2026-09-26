@@ -124,3 +124,12 @@
   - [x] 14.8 Verify build, typecheck, tests, and update documentation (`context.md`, `task.md`) <!-- id: 14.8 -->
 
 
+
+- [x] 15. Twitch VOD & Clip Provider (Non-yt-dlp GQL & HLS Parser) <!-- id: 15 -->
+  - [x] 15.1 Create Twitch Provider in TypeScript (`src/providers/twitch/`) with GQL metadata and HLS manifest parsing <!-- id: 15.1 -->
+  - [x] 15.2 Register Twitch in `ProviderRegistry`, `BrandIcons.tsx`, and URL validation utilities <!-- id: 15.2 -->
+  - [x] 15.3 Implement Rust backend Twitch downloader (`src-tauri/src/providers/twitch.rs`) with supervised FFmpeg remuxing <!-- id: 15.3 -->
+  - [x] 15.4 Update Android bridge (`DownloaderBridge.kt`) for Twitch HLS remuxing parity <!-- id: 15.4 -->
+  - [x] 15.5 Update dev backend mock/proxy (`scripts/dev-backend.ts`) <!-- id: 15.5 -->
+  - [x] 15.6 Add automated unit tests (`src/providers/twitch/twitch.test.ts`) & verify `npm run build` and `npm run test` <!-- id: 15.6 -->
+  - [x] 15.7 Update `context.md`, commit changes, and prepare walkthrough <!-- id: 15.7 -->

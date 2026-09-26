@@ -14,7 +14,7 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 - **Aesthetic**: Tactile Cyber-Minimalism with deep OLED obsidian (`#030712`), subtle frosted borders (`border-white/10`), restrained electric cyan accents (`#06b6d4`), and clean monospace typography (`font-mono tabular-nums`).
 - **Adaptive Layout**: Responsive grid supporting mobile phones (`<640px`) through desktops (`>1024px`). Mobile displays use an ergonomic thumb-zone bottom navigation dock (`Navigation.tsx`); desktops and tablets use inline top-bar navigation pills (`Header.tsx`).
 - **Tactile Micro-interactions**: Buttons feature haptic-like active scale (`active:scale-[0.98]`), accessible touch targets ($\ge 44\times 44$px), and iOS/Android zoom-prevention input font sizing (`text-base sm:text-sm`).
-- **Brand SVG Assets**: Official vector icons for YouTube, Spotify, Twitter/X, TikTok, and direct media sources in `BrandIcons.tsx`.
+- **Brand SVG Assets**: Official vector icons for YouTube, Spotify, Twitter/X, TikTok, Twitch, and direct media sources in `BrandIcons.tsx`.
 
 ## Architecture & Codebase Structure
 ```text
@@ -30,9 +30,10 @@ src/
     updater/            # In-app updater (Catalyst-Mobile architecture): updateService (REST API + S3 strip rule), useUpdateStore (fine-grained PAT validation), UpdateDialog (sparkles header, latest badge, gradient progress)
   providers/
     types.ts            # MediaProvider interface, DownloadRequest, DownloadResult
-    registry.ts         # ProviderRegistry (youtube, spotify, twitter_x, tiktok, direct)
+    registry.ts         # ProviderRegistry (youtube, spotify, twitch, twitter_x, tiktok, direct)
     youtube/            # YouTube provider adapter (client-side video ID extraction, direct oEmbed title & artist resolution, deterministic HQ thumbnail)
     spotify/            # Spotify adapter (spotify: URI normalizer, SpotSaver API metadata resolver, oEmbed fallback, album/playlist tracklist mapping, MP3 audio-only enforcement)
+    twitch/             # Twitch adapter (VOD & Clip GQL token resolver, Usher HLS playlist parser, zero yt-dlp dependency, multi-resolution MP4/MP3)
     twitter/            # Twitter/X adapter (x.com, twitter.com, t.co support, status ID extractor, publish.twitter.com/FxTwitter/Syndication native resolution extractor, and bulletproof fallback)
     tiktok/             # TikTok adapter (video path validator, regex ID extractor, vm/vt.tiktok.com shortlinks, TikWM API native resolution parsing, watermark-free direct MP4/MP3 fallback)
     direct/             # Direct audio/video URLs
@@ -49,9 +50,11 @@ src/
   - Extended regex supports `/t/[a-zA-Z0-9_-]+` share links alongside `vm.tiktok.com`, `vt.tiktok.com`, and `/video/<id>`.
   - Automatic 1.1s rate-limit retry backoff implemented across TypeScript, Rust, and Android when TikWM returns `code: -1` rate limit error.
   - Multi-hop redirect streaming follows cross-protocol 301/302/303/307/308 redirects up to 5 hops.
-- **Twitter/X Direct Stream Fallback (FxTwitter & Syndication)**:
-  - Resilient cascading extraction: FxTwitter API -> VxTwitter API (`api.vxtwitter.com`) -> direct `.mp4` endpoint (`d.fxtwitter.com/i/status/{id}.mp4`).
-  - Validates response `Content-Type`, immediately aborting and falling back if server serves `text/html`.
+- **Twitch Non-yt-dlp VOD & Clip Engine**:
+  - Direct GraphQL integration (`https://gql.twitch.tv/gql` with web client ID `kimne78kx3ncx6brgo4mv6wki5h1ko`).
+  - VOD playback access token & Usher master playlist (`usher.ttvnw.net/vod/v2/{id}.m3u8`) parsing with full resolution ladder (1080p60 Source down to 160p, and `audio_only`).
+  - Clip playback token & direct MP4 stream extraction from Amazon CloudFront CDN.
+  - Supervised local FFmpeg HLS stream copy (`-c copy -movflags +faststart`) and MP3 transcoding (`-acodec libmp3lame`) with real-time progress parsing without yt-dlp.
 - **Cross-Platform Parity**: Implemented consistently across Android Kotlin (`DownloaderBridge.kt`), Desktop Tauri Rust (`src-tauri/src/commands/download.rs`), Node dev backend (`scripts/dev-backend.ts`), and Frontend IPC (`src/utils/ipc.ts`).
   components/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)

@@ -5,15 +5,17 @@ import { YouTubeProvider } from "../../providers/youtube";
 import { DirectMediaProvider } from "../../providers/direct";
 import { TwitterXProvider, extractTwitterStatusId, isTwitterStatusUrl } from "../../providers/twitter";
 import { TikTokProvider, extractTikTokVideoId, isTikTokVideoUrl, normalizeTikTokUrl } from "../../providers/tiktok";
+import { TwitchProvider } from "../../providers/twitch";
 
 describe("Provider Engine & Registry", () => {
-  it("registers all default providers including Twitter/X and TikTok", () => {
+  it("registers all default providers including Twitter/X, TikTok, and Twitch", () => {
     const all = registry.getAll();
-    expect(all.length).toBeGreaterThanOrEqual(5);
+    expect(all.length).toBeGreaterThanOrEqual(6);
     expect(registry.get("youtube")).toBeInstanceOf(YouTubeProvider);
     expect(registry.get("spotify")).toBeInstanceOf(SpotifyProvider);
     expect(registry.get("twitter_x")).toBeInstanceOf(TwitterXProvider);
     expect(registry.get("tiktok")).toBeInstanceOf(TikTokProvider);
+    expect(registry.get("twitch")).toBeInstanceOf(TwitchProvider);
     expect(registry.get("direct")).toBeInstanceOf(DirectMediaProvider);
   });
 

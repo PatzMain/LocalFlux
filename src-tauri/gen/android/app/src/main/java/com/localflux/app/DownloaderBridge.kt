@@ -184,6 +184,10 @@ class DownloaderBridge(
         var isTikTok = false
         var tikTokTitle: String? = null
 
+        var isTwitch = false
+        var twitchTitle: String? = null
+        var twitchAuthor: String? = null
+
         if (!metaJson.isNullOrBlank()) {
             try {
                 val metaObj = JSONObject(metaJson)
@@ -194,6 +198,8 @@ class DownloaderBridge(
                     isTwitter = true
                 } else if (provider == "tiktok") {
                     isTikTok = true
+                } else if (provider == "twitch") {
+                    isTwitch = true
                 }
                 spotifyTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
                 val rawAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
@@ -201,6 +207,8 @@ class DownloaderBridge(
                 spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
                 twitterAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
                 tikTokTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
+                twitchTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
+                twitchAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
             } catch (_: Exception) {}
         }
         if (url.contains("open.spotify.com")) {
@@ -211,6 +219,9 @@ class DownloaderBridge(
         }
         if (url.contains("tiktok.com")) {
             isTikTok = true
+        }
+        if (url.contains("twitch.tv")) {
+            isTwitch = true
         }
         if (isTwitter) {
             val statusMatch = Regex("""/status(?:es)?/(\d{5,25})""").find(url)
@@ -255,6 +266,10 @@ class DownloaderBridge(
                     } else if (isTikTok) {
                         val tStr = tikTokTitle ?: "TikTok Video"
                         "TikTok: $tStr"
+                    } else if (isTwitch) {
+                        val tStr = twitchTitle ?: "Twitch Broadcast"
+                        val aStr = if (!twitchAuthor.isNullOrBlank()) "@$twitchAuthor" else "Streamer"
+                        "Twitch: $aStr - $tStr"
                     } else {
                         url
                     }
@@ -267,6 +282,17 @@ class DownloaderBridge(
                             spotifyTitle = spotifyTitle ?: "",
                             spotifyArtist = spotifyArtist ?: "",
                             spotifyAlbum = spotifyAlbum,
+                            cacheDir = cacheDir,
+                            displayLabel = displayLabel
+                        )
+                    } else if (isTwitch) {
+                        downloadTwitchDirect(
+                            jobId = jobId,
+                            url = url,
+                            twitchTitle = twitchTitle ?: "Twitch Broadcast",
+                            twitchAuthor = twitchAuthor ?: "Twitch Streamer",
+                            format = format,
+                            quality = quality,
                             cacheDir = cacheDir,
                             displayLabel = displayLabel
                         )
@@ -671,6 +697,168 @@ class DownloaderBridge(
         }
 
         throw IllegalStateException("Direct Twitter download produced 0 bytes")
+    }
+
+    private fun downloadTwitchDirect(
+        jobId: String,
+        url: String,
+        twitchTitle: String,
+        twitchAuthor: String,
+        format: String,
+        quality: String,
+        cacheDir: File,
+        displayLabel: String
+    ): File {
+        val isMp3 = format.equals("mp3", ignoreCase = true)
+        val ext = if (isMp3) "mp3" else "mp4"
+
+        // 1. Resolve direct stream URL (HLS playlist for VOD, or MP4 for Clip)
+        val streamUrl = resolveTwitchStreamUrl(url, isMp3)
+
+        // 2. Prepare output file names
+        val safeTitle = sanitizeFilename(twitchTitle)
+        val safeAuthor = sanitizeFilename(twitchAuthor)
+        val cleanName = if (safeAuthor.isNotBlank()) "Twitch_${safeAuthor}_${safeTitle}.$ext" else "Twitch_${safeTitle}.$ext"
+        val targetFile = File(cacheDir, cleanName)
+
+        updateForegroundService(displayLabel, "Remuxing Twitch stream...", 45)
+        emitEventToFrontend(jobId, "downloading", 45f, "Processing", "--:--", 0, 0, null)
+
+        val ffArgs = if (isMp3) {
+            listOf(
+                "-y",
+                "-i", streamUrl,
+                "-vn",
+                "-c:a", "libmp3lame",
+                "-q:a", "2",
+                "-metadata", "title=$twitchTitle",
+                "-metadata", "artist=$twitchAuthor",
+                targetFile.absolutePath
+            )
+        } else {
+            listOf(
+                "-y",
+                "-i", streamUrl,
+                "-c", "copy",
+                "-movflags", "+faststart",
+                targetFile.absolutePath
+            )
+        }
+
+        val success = runFFmpeg(ffArgs)
+        if (success && targetFile.exists() && targetFile.length() > 0L) {
+            return targetFile
+        }
+
+        throw IllegalStateException("Failed to download or remux Twitch media stream")
+    }
+
+    private fun resolveTwitchStreamUrl(url: String, isAudio: Boolean): String {
+        val vodMatch = Regex("""twitch\.tv/videos/(\d+)""").find(url)
+        if (vodMatch != null) {
+            val vodId = vodMatch.groupValues[1]
+            val tokenPayload = JSONObject().apply {
+                put("operationName", "PlaybackAccessToken")
+                put("query", "query PlaybackAccessToken(\$vodID: ID!, \$playerType: String!) { videoPlaybackAccessToken(id: \$vodID, params: {platform: \"web\", playerBackend: \"mediaplayer\", playerType: \$playerType}) { value signature } }")
+                put("variables", JSONObject().apply {
+                    put("vodID", vodId)
+                    put("playerType", "embed")
+                })
+            }
+
+            val conn = java.net.URL("https://gql.twitch.tv/gql").openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.doOutput = true
+
+            conn.outputStream.use { os ->
+                os.write(tokenPayload.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            val jsonObj = JSONObject(resp)
+            val tokObj = jsonObj.optJSONObject("data")?.optJSONObject("videoPlaybackAccessToken")
+                ?: throw IllegalStateException("Failed to get Twitch VOD playback access token")
+
+            val token = tokObj.getString("value")
+            val sig = tokObj.getString("signature")
+
+            val usherUrl = "https://usher.ttvnw.net/vod/v2/$vodId.m3u8?sig=$sig&token=${java.net.URLEncoder.encode(token, "UTF-8")}&allow_source=true&allow_audio_only=true&include_unavailable=true&platform=web&player_backend=mediaplayer&playlist_include_framerate=true&supported_codecs=av1,h265,h264"
+            val usherConn = java.net.URL(usherUrl).openConnection() as java.net.HttpURLConnection
+            usherConn.connectTimeout = 12000
+            usherConn.readTimeout = 12000
+
+            if (usherConn.responseCode == 403) {
+                throw IllegalStateException("This Twitch VOD is subscriber-only or restricted.")
+            }
+
+            val m3u8Text = usherConn.inputStream.bufferedReader().use { it.readText() }
+            val lines = m3u8Text.lines()
+            var selectedUrl: String? = null
+            var firstUrl: String? = null
+
+            for (i in lines.indices) {
+                val line = lines[i].trim()
+                if (line.startsWith("http")) {
+                    if (firstUrl == null) firstUrl = line
+                    if (isAudio && (lines.getOrNull(i - 1)?.contains("audio", ignoreCase = true) == true)) {
+                        selectedUrl = line
+                        break
+                    }
+                }
+            }
+
+            return selectedUrl ?: firstUrl ?: throw IllegalStateException("No streams found in Twitch VOD playlist")
+        }
+
+        // Clip resolution
+        val clipMatch = Regex("""(?:clips\.twitch\.tv/|twitch\.tv/[a-zA-Z0-9_]+/clip/)([a-zA-Z0-9_-]+)""").find(url)
+        if (clipMatch != null) {
+            val slug = clipMatch.groupValues[1]
+            val clipPayload = JSONObject().apply {
+                put("operationName", "VideoAccessToken_Clip")
+                put("variables", JSONObject().apply { put("slug", slug) })
+                put("extensions", JSONObject().apply {
+                    put("persistedQuery", JSONObject().apply {
+                        put("version", 1)
+                        put("sha256Hash", "36b89d2507fce29e5ca551df756d27c1cfe079e2609642b4390aa4c35796eb11")
+                    })
+                })
+            }
+
+            val conn = java.net.URL("https://gql.twitch.tv/gql").openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.doOutput = true
+
+            conn.outputStream.use { os ->
+                os.write(clipPayload.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            val clipObj = JSONObject(resp).optJSONObject("data")?.optJSONObject("clip")
+                ?: throw IllegalStateException("Twitch clip not found: $slug")
+
+            val tokenObj = clipObj.optJSONObject("playbackAccessToken")
+                ?: throw IllegalStateException("Missing clip playback token")
+            val token = tokenObj.getString("value")
+            val sig = tokenObj.getString("signature")
+
+            val qualities = clipObj.optJSONArray("videoQualities")
+                ?: throw IllegalStateException("Missing clip video qualities")
+            val sourceUrl = qualities.optJSONObject(0)?.optString("sourceURL")
+                ?: throw IllegalStateException("Missing clip source URL")
+
+            return "$sourceUrl?sig=$sig&token=${java.net.URLEncoder.encode(token, "UTF-8")}"
+        }
+
+        throw IllegalArgumentException("Unsupported Twitch URL: $url")
     }
 
     private fun downloadSpotifyDirect(

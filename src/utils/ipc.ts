@@ -457,6 +457,27 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         } as T;
       }
 
+      // Twitch mock
+      if (url.includes("twitch.tv")) {
+        const vMatch = url.match(/(?:videos\/)(\d+)/i);
+        const cMatch = url.match(/(?:clips\.twitch\.tv\/|clip\/)([a-zA-Z0-9_-]+)/i);
+        const id = vMatch ? vMatch[1] : (cMatch ? cMatch[1] : "media");
+        const isVod = Boolean(vMatch);
+        return {
+          url,
+          title: isVod ? `Twitch VOD (${id})` : `Twitch Clip (${id})`,
+          author: "Twitch Streamer",
+          thumbnail: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=480&q=80",
+          duration: isVod ? 3600 : 30,
+          provider: "twitch",
+          formats: [
+            { format_id: "best-mp4", ext: "mp4", resolution: "1080p60 (Source)", filesize: 50000000 },
+            { format_id: "best-mp3", ext: "mp3", resolution: "Audio Only", filesize: 5000000 },
+          ],
+          description: "Twitch broadcast stream",
+        } as T;
+      }
+
       // YouTube or generic media mock
       const isYt = url.includes("youtu");
       const vMatch = url.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || url.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/) || url.match(/shorts\/([a-zA-Z0-9_-]{11})/);

@@ -3,6 +3,7 @@ pub mod spotify;
 pub mod spotify_dl;
 pub mod twitter;
 pub mod tiktok;
+pub mod twitch;
 pub mod youtube;
 
 use crate::errors::{AppError, AppErrorCode};
@@ -13,6 +14,8 @@ pub fn detect_provider(url: &str) -> &'static str {
         "youtube"
     } else if spotify::is_spotify_url(url) {
         "spotify"
+    } else if twitch::is_twitch_url(url) {
+        "twitch"
     } else if twitter::is_twitter_url(url) {
         "twitter_x"
     } else if tiktok::is_tiktok_url(url) {
@@ -41,6 +44,7 @@ pub async fn resolve_provider_metadata(url: &str) -> Result<MediaInfo, AppError>
             })
         }
         "spotify" => spotify::resolve_spotify_metadata(url).await,
+        "twitch" => twitch::resolve_twitch_metadata(url).await,
         "twitter_x" => twitter::resolve_twitter_metadata(url).await,
         "tiktok" => tiktok::resolve_tiktok_metadata(url).await,
         "direct" => direct::resolve_direct_metadata(url),
