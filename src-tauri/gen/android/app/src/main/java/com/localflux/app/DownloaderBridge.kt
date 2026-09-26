@@ -220,7 +220,7 @@ class DownloaderBridge(
         if (url.contains("tiktok.com")) {
             isTikTok = true
         }
-        if (url.contains("twitch.tv")) {
+        if (url.contains("twitch.tv") || url.contains("player.twitch.tv")) {
             isTwitch = true
         }
         if (isTwitter) {
@@ -754,7 +754,7 @@ class DownloaderBridge(
     }
 
     private fun resolveTwitchStreamUrl(url: String, isAudio: Boolean): String {
-        val vodMatch = Regex("""twitch\.tv/videos/(\d+)""").find(url)
+        val vodMatch = Regex("""(?i)(?:twitch\.tv/(?:(?:[^/?#]+)/v(?:ideo)?|videos)/|player\.twitch\.tv/\?.*?\bvideo=v?|twitch\.tv/[^/?#]+/schedule\?.*?\bvodID=)(\d+)""").find(url)
         if (vodMatch != null) {
             val vodId = vodMatch.groupValues[1]
             val tokenPayload = JSONObject().apply {
@@ -815,7 +815,7 @@ class DownloaderBridge(
         }
 
         // Clip resolution
-        val clipMatch = Regex("""(?:clips\.twitch\.tv/|twitch\.tv/[a-zA-Z0-9_]+/clip/)([a-zA-Z0-9_-]+)""").find(url)
+        val clipMatch = Regex("""(?i)(?:clips\.twitch\.tv/|(?:(?:www\.|m\.|go\.)?twitch\.tv/(?:[^/?#]+/)?clip/))([a-zA-Z0-9_-]+)""").find(url)
         if (clipMatch != null) {
             val slug = clipMatch.groupValues[1]
             val clipPayload = JSONObject().apply {

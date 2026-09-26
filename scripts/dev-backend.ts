@@ -351,8 +351,12 @@ class DevBackendService {
 
     // Twitch detection
     if (trimmed.includes('twitch.tv')) {
-      const vodMatch = trimmed.match(/(?:twitch\.tv\/videos\/)(\d+)/i);
-      const clipMatch = trimmed.match(/(?:clips\.twitch\.tv\/|twitch\.tv\/[a-zA-Z0-9_]+\/clip\/)([a-zA-Z0-9_-]+)/i);
+      const vodMatch = trimmed.match(
+        /(?:(?:www\.|m\.|go\.)?twitch\.tv\/(?:(?:[^/?#]+)\/v(?:ideo)?|videos)\/|player\.twitch\.tv\/\?.*?\bvideo=v?|(?:(?:www\.|m\.)?twitch\.tv\/)[^/?#]+\/schedule\?.*?\bvodID=)(\d+)/i
+      );
+      const clipMatch = trimmed.match(
+        /(?:clips\.twitch\.tv\/|(?:(?:www\.|m\.|go\.)?twitch\.tv\/(?:[^/?#]+\/)?clip\/))([a-zA-Z0-9_-]+)/i
+      );
 
       if (vodMatch) {
         const vodId = vodMatch[1];

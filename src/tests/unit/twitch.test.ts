@@ -17,12 +17,53 @@ describe("Twitch Provider & Parser", () => {
   });
 
   describe("URL Recognition and Extraction", () => {
-    it("extracts VOD IDs correctly", () => {
+    it("extracts VOD IDs correctly from all Twitch URL variations", () => {
+      // Canonical desktop VOD
       expect(isTwitchUrl("https://www.twitch.tv/videos/2882888067")).toBe(true);
       expect(extractTwitchMedia("https://www.twitch.tv/videos/2882888067")).toEqual({
         type: "vod",
         id: "2882888067",
       });
+
+      // Mobile app share link with query parameter (?sr=a)
+      expect(isTwitchUrl("https://www.twitch.tv/crelly/v/2882124660?sr=a")).toBe(true);
+      expect(extractTwitchMedia("https://www.twitch.tv/crelly/v/2882124660?sr=a")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+
+      // Channel video path
+      expect(extractTwitchMedia("https://www.twitch.tv/crelly/video/2882124660")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+
+      // Mobile subdomain (m.twitch.tv)
+      expect(extractTwitchMedia("https://m.twitch.tv/crelly/v/2882124660")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+      expect(extractTwitchMedia("https://m.twitch.tv/videos/2882124660")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+
+      // Embedded player
+      expect(extractTwitchMedia("https://player.twitch.tv/?video=2882124660")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+      expect(extractTwitchMedia("https://player.twitch.tv/?video=v2882124660&autoplay=false")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+
+      // Schedule VOD link
+      expect(extractTwitchMedia("https://www.twitch.tv/crelly/schedule?vodID=2882124660")).toEqual({
+        type: "vod",
+        id: "2882124660",
+      });
+
       expect(isTwitchUrl("https://twitch.tv/videos/123456789?filter=archives")).toBe(true);
       expect(extractTwitchMedia("https://twitch.tv/videos/123456789?filter=archives")).toEqual({
         type: "vod",
@@ -46,10 +87,20 @@ describe("Twitch Provider & Parser", () => {
         type: "clip",
         slug: "TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ",
       });
+
+      expect(
+        extractTwitchMedia(
+          "https://m.twitch.tv/shroud/clip/TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ?filter=clips"
+        )
+      ).toEqual({
+        type: "clip",
+        slug: "TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ",
+      });
     });
 
     it("rejects non-video Twitch URLs and other platforms", () => {
       expect(extractTwitchMedia("https://www.twitch.tv/shroud")).toBeNull();
+      expect(extractTwitchMedia("https://www.twitch.tv/crelly")).toBeNull();
       expect(extractTwitchMedia("https://www.twitch.tv/directory")).toBeNull();
       expect(extractTwitchMedia("https://www.youtube.com/watch?v=123")).toBeNull();
     });
@@ -57,6 +108,7 @@ describe("Twitch Provider & Parser", () => {
     it("canHandle method properly validates supported URLs", () => {
       const provider = new TwitchProvider();
       expect(provider.canHandle(new URL("https://www.twitch.tv/videos/2882888067"))).toBe(true);
+      expect(provider.canHandle(new URL("https://www.twitch.tv/crelly/v/2882124660?sr=a"))).toBe(true);
       expect(
         provider.canHandle(new URL("https://clips.twitch.tv/TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ"))
       ).toBe(true);
@@ -65,6 +117,9 @@ describe("Twitch Provider & Parser", () => {
     });
 
     it("normalizes URLs into canonical form", () => {
+      expect(normalizeTwitchUrl("https://www.twitch.tv/crelly/v/2882124660?sr=a")).toBe(
+        "https://www.twitch.tv/videos/2882124660"
+      );
       expect(normalizeTwitchUrl("https://twitch.tv/videos/2882888067?filter=archives")).toBe(
         "https://www.twitch.tv/videos/2882888067"
       );

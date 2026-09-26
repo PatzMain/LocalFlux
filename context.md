@@ -51,6 +51,7 @@ src/
   - Automatic 1.1s rate-limit retry backoff implemented across TypeScript, Rust, and Android when TikWM returns `code: -1` rate limit error.
   - Multi-hop redirect streaming follows cross-protocol 301/302/303/307/308 redirects up to 5 hops.
 - **Twitch Non-yt-dlp VOD & Clip Engine**:
+  - Universal URL pattern recognition across TypeScript, Rust, Android Kotlin, and dev backend supporting canonical `/videos/<id>`, mobile app share links (`/<channel>/v/<id>?sr=a`), channel video paths (`/<channel>/video/<id>`), mobile subdomains (`m.twitch.tv`), schedule links (`?vodID=<id>`), and player embeds (`player.twitch.tv/?video=<id>`).
   - Direct GraphQL integration (`https://gql.twitch.tv/gql` with web client ID `kimne78kx3ncx6brgo4mv6wki5h1ko`).
   - VOD playback access token & Usher master playlist (`usher.ttvnw.net/vod/v2/{id}.m3u8`) parsing with full resolution ladder (1080p60 Source down to 160p, and `audio_only`).
   - Clip playback token & direct MP4 stream extraction from Amazon CloudFront CDN.

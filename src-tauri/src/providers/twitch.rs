@@ -29,7 +29,7 @@ pub fn is_twitch_url(url: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    let re = Regex::new(r"(?i)^https?://(?:(?:www\.|m\.)?twitch\.tv|clips\.twitch\.tv)/").unwrap();
+    let re = Regex::new(r"(?i)^https?://(?:(?:www\.|m\.|go\.)?twitch\.tv|clips\.twitch\.tv|player\.twitch\.tv)/").unwrap();
     re.is_match(trimmed)
 }
 
@@ -40,8 +40,13 @@ pub fn extract_twitch_media(url: &str) -> Option<TwitchMedia> {
         return None;
     }
 
-    // 1. Twitch VOD: /videos/<id>
-    let vod_re = Regex::new(r"(?i)twitch\.tv/videos/(\d+)").unwrap();
+    // 1. Universal Twitch VOD:
+    // - /videos/<id>
+    // - /<channel>/v/<id> (e.g. mobile app share /crelly/v/2882124660?sr=a)
+    // - /<channel>/video/<id>
+    // - player.twitch.tv/?video=<id> or ?video=v<id>
+    // - twitch.tv/<channel>/schedule?vodID=<id>
+    let vod_re = Regex::new(r"(?i)(?:twitch\.tv/(?:(?:[^/?#]+)/v(?:ideo)?|videos)/|player\.twitch\.tv/\?.*?\bvideo=v?|twitch\.tv/[^/?#]+/schedule\?.*?\bvodID=)(\d+)").unwrap();
     if let Some(caps) = vod_re.captures(trimmed) {
         if let Some(m) = caps.get(1) {
             return Some(TwitchMedia::Vod {
@@ -50,19 +55,13 @@ pub fn extract_twitch_media(url: &str) -> Option<TwitchMedia> {
         }
     }
 
-    // 2. Twitch Clip short domain: clips.twitch.tv/<slug>
-    let clips_domain_re = Regex::new(r"(?i)clips\.twitch\.tv/([a-zA-Z0-9_-]+)").unwrap();
-    if let Some(caps) = clips_domain_re.captures(trimmed) {
-        if let Some(m) = caps.get(1) {
-            return Some(TwitchMedia::Clip {
-                slug: m.as_str().to_string(),
-            });
-        }
-    }
-
-    // 3. Twitch Channel Clip: /channel/clip/<slug>
-    let channel_clip_re = Regex::new(r"(?i)twitch\.tv/[a-zA-Z0-9_]+/clip/([a-zA-Z0-9_-]+)").unwrap();
-    if let Some(caps) = channel_clip_re.captures(trimmed) {
+    // 2. Universal Twitch Clip:
+    // - clips.twitch.tv/<slug>
+    // - twitch.tv/<channel>/clip/<slug>
+    // - twitch.tv/clip/<slug>
+    // - m.twitch.tv/<channel>/clip/<slug>
+    let clip_re = Regex::new(r"(?i)(?:clips\.twitch\.tv/|(?:(?:www\.|m\.|go\.)?twitch\.tv/(?:[^/?#]+/)?clip/))([a-zA-Z0-9_-]+)").unwrap();
+    if let Some(caps) = clip_re.captures(trimmed) {
         if let Some(m) = caps.get(1) {
             return Some(TwitchMedia::Clip {
                 slug: m.as_str().to_string(),
@@ -677,4 +676,64 @@ pub async fn execute_twitch_download(
     atomic_move_or_copy(&scratch_output, &destination)?;
 
     Ok(destination.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_twitch_media_universal() {
+        // Desktop canonical VOD
+        assert_eq!(
+            extract_twitch_media("https://www.twitch.tv/videos/2882888067"),
+            Some(TwitchMedia::Vod {
+                id: "2882888067".into()
+            })
+        );
+
+        // Mobile app share link
+        assert_eq!(
+            extract_twitch_media("https://www.twitch.tv/crelly/v/2882124660?sr=a"),
+            Some(TwitchMedia::Vod {
+                id: "2882124660".into()
+            })
+        );
+
+        // Channel video path
+        assert_eq!(
+            extract_twitch_media("https://www.twitch.tv/crelly/video/2882124660"),
+            Some(TwitchMedia::Vod {
+                id: "2882124660".into()
+            })
+        );
+
+        // Mobile m.twitch.tv
+        assert_eq!(
+            extract_twitch_media("https://m.twitch.tv/crelly/v/2882124660"),
+            Some(TwitchMedia::Vod {
+                id: "2882124660".into()
+            })
+        );
+
+        // Player embed
+        assert_eq!(
+            extract_twitch_media("https://player.twitch.tv/?video=2882124660"),
+            Some(TwitchMedia::Vod {
+                id: "2882124660".into()
+            })
+        );
+
+        // Clip
+        assert_eq!(
+            extract_twitch_media("https://clips.twitch.tv/TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ"),
+            Some(TwitchMedia::Clip {
+                slug: "TangentialBillowingJalapenoYee-ccA2oB1pEYh4CHWJ".into()
+            })
+        );
+
+        // Rejection
+        assert_eq!(extract_twitch_media("https://www.twitch.tv/crelly"), None);
+        assert_eq!(extract_twitch_media("https://www.youtube.com/watch?v=123"), None);
+    }
 }

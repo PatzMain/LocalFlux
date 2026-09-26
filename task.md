@@ -133,3 +133,14 @@
   - [x] 15.5 Update dev backend mock/proxy (`scripts/dev-backend.ts`) <!-- id: 15.5 -->
   - [x] 15.6 Add automated unit tests (`src/providers/twitch/twitch.test.ts`) & verify `npm run build` and `npm run test` <!-- id: 15.6 -->
   - [x] 15.7 Update `context.md`, commit changes, and prepare walkthrough <!-- id: 15.7 -->
+
+- [x] 16. Universal Twitch VOD & Clip URL Parsing <!-- id: 16 -->
+  - [x] 16.1 Update Frontend TypeScript Twitch provider (`src/providers/twitch/index.ts`) with universal VOD & Clip regex patterns <!-- id: 16.1 -->
+  - [x] 16.2 Update Desktop Rust backend (`src-tauri/src/providers/twitch.rs`) URL extraction and validation <!-- id: 16.2 -->
+  - [x] 16.3 Update Android Kotlin bridge (`DownloaderBridge.kt`) stream URL resolution <!-- id: 16.3 -->
+  - [x] 16.4 Update dev backend (`scripts/dev-backend.ts`) resolution logic <!-- id: 16.4 -->
+  - [x] 16.5 Expand unit tests (`src/tests/unit/twitch.test.ts`) with mobile share URLs (`?sr=a`), channel-prefixed paths, and negative tests <!-- id: 16.5 -->
+  - [x] 16.6 Verify test suite (`npm run test`) and production build (`npm run build`) <!-- id: 16.6 -->
+  - [x] 16.7 Update `context.md`, commit changes, and create walkthrough artifact <!-- id: 16.7 -->
+
+

@@ -16,22 +16,29 @@ export function extractTwitchMedia(urlStr: string): TwitchMediaType | null {
   const trimmed = urlStr.trim();
   if (!trimmed) return null;
 
-  // 1. Twitch VOD (/videos/<id>)
-  const vodMatch = trimmed.match(/(?:twitch\.tv\/videos\/)(\d+)/i);
+  // 1. Universal Twitch VOD:
+  // - /videos/<id>
+  // - /<channel>/v/<id> (e.g. mobile app share /crelly/v/2882124660?sr=a)
+  // - /<channel>/video/<id>
+  // - player.twitch.tv/?video=<id> or ?video=v<id>
+  // - twitch.tv/<channel>/schedule?vodID=<id>
+  const vodMatch = trimmed.match(
+    /(?:(?:www\.|m\.|go\.)?twitch\.tv\/(?:(?:[^/?#]+)\/v(?:ideo)?|videos)\/|player\.twitch\.tv\/\?.*?\bvideo=v?|(?:(?:www\.|m\.)?twitch\.tv\/)[^/?#]+\/schedule\?.*?\bvodID=)(\d+)/i
+  );
   if (vodMatch && vodMatch[1]) {
     return { type: "vod", id: vodMatch[1] };
   }
 
-  // 2. Twitch Clip short domain (clips.twitch.tv/<slug>)
-  const clipsDomainMatch = trimmed.match(/(?:clips\.twitch\.tv\/)([a-zA-Z0-9_-]+)/i);
-  if (clipsDomainMatch && clipsDomainMatch[1]) {
-    return { type: "clip", slug: clipsDomainMatch[1] };
-  }
-
-  // 3. Twitch Channel Clip (/channel/clip/<slug>)
-  const channelClipMatch = trimmed.match(/(?:twitch\.tv\/[a-zA-Z0-9_]+\/clip\/)([a-zA-Z0-9_-]+)/i);
-  if (channelClipMatch && channelClipMatch[1]) {
-    return { type: "clip", slug: channelClipMatch[1] };
+  // 2. Universal Twitch Clip:
+  // - clips.twitch.tv/<slug>
+  // - twitch.tv/<channel>/clip/<slug>
+  // - twitch.tv/clip/<slug>
+  // - m.twitch.tv/<channel>/clip/<slug>
+  const clipMatch = trimmed.match(
+    /(?:clips\.twitch\.tv\/|(?:(?:www\.|m\.|go\.)?twitch\.tv\/(?:[^/?#]+\/)?clip\/))([a-zA-Z0-9_-]+)/i
+  );
+  if (clipMatch && clipMatch[1]) {
+    return { type: "clip", slug: clipMatch[1] };
   }
 
   return null;
