@@ -402,12 +402,12 @@ internal class DownloadEngine(
                                             fileMatch = candidate
                                         }
                                     } catch (ffEx: Throwable) {
-                                        android.util.Log.w("LocalFlux", "FFmpeg fallback transcode failed: ${ffEx.message}", ffEx)
+                                        runtime.diagnostics.record("ffmpeg_fallback_error", jobId, ffEx)
                                     }
                                 }
                             }
                         } catch (ytEx: Throwable) {
-                            android.util.Log.w("LocalFlux", "yt-dlp execution error: ${ytEx.message}")
+                            runtime.diagnostics.record("ytdlp_error", jobId, ytEx)
                         }
 
                         // Direct fallback if yt-dlp failed on TikTok or Twitter
@@ -483,7 +483,7 @@ internal class DownloadEngine(
                                     spotifyAlbum = spotifyAlbum
                                 )
                             } catch (e: Exception) {
-                                android.util.Log.e("LocalFlux", "Failed to salvage partial media for $jobId: ${e.message}", e)
+                                runtime.diagnostics.record("partial_salvage_error", jobId, e)
                             }
                         }
 
@@ -659,7 +659,7 @@ internal class DownloadEngine(
         val success = try {
             runFFmpeg(ffArgs) && salvagedScratchFile.exists() && salvagedScratchFile.length() > 0
         } catch (e: Exception) {
-            android.util.Log.w("LocalFlux", "FFmpeg salvage error: ${e.message}")
+            runtime.diagnostics.record("ffmpeg_salvage_error", jobId, e)
             false
         }
 
@@ -674,7 +674,7 @@ internal class DownloadEngine(
         return try {
             saveFileToDestination(finalSource, partialTargetName, outputDirStr, isAudio, allowCancelled = true)
         } catch (e: Exception) {
-            android.util.Log.w("LocalFlux", "Failed saving partial media to destination: ${e.message}")
+            runtime.diagnostics.record("partial_export_error", jobId, e)
             null
         }
     }
@@ -711,7 +711,7 @@ internal class DownloadEngine(
         displayLabel: String
     ): File {
         val queryTikWM: () -> JSONObject = {
-            val conn = java.net.URL("https://www.tikwm.com/api/").openConnection() as java.net.HttpURLConnection
+            withHttpConnection("https://www.tikwm.com/api/") { conn ->
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
@@ -729,8 +729,9 @@ internal class DownloadEngine(
                 throw IOException("TikWM API returned HTTP ${conn.responseCode}")
             }
 
-            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            val resp = readMetadata(conn)
             JSONObject(resp)
+            }
         }
 
         var json = queryTikWM()
@@ -793,12 +794,12 @@ internal class DownloadEngine(
 
         var streamUrl: String? = null
         try {
-            val fxConn = java.net.URL("https://api.fxtwitter.com/i/status/$cleanId").openConnection() as java.net.HttpURLConnection
+            withHttpConnection("https://api.fxtwitter.com/i/status/$cleanId") { fxConn ->
             fxConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
             fxConn.connectTimeout = 10000
             fxConn.readTimeout = 10000
             if (fxConn.responseCode in 200..299) {
-                val resp = fxConn.inputStream.bufferedReader().use { it.readText() }
+                val resp = readMetadata(fxConn)
                 val json = JSONObject(resp)
                 val tweet = json.optJSONObject("tweet")
                 val media = tweet?.optJSONObject("media")
@@ -826,19 +827,20 @@ internal class DownloadEngine(
                     }
                 }
             }
-        } catch (fxErr: Throwable) {
-            android.util.Log.w("LocalFlux", "FxTwitter API error: ${fxErr.message}")
+            }
+        } catch (fxErr: Exception) {
+            runtime.diagnostics.record("twitter_api_error", jobId, fxErr)
         }
 
         // VxTwitter API fallback
         if (streamUrl.isNullOrBlank()) {
             try {
-                val vxConn = java.net.URL("https://api.vxtwitter.com/Twitter/status/$cleanId").openConnection() as java.net.HttpURLConnection
+                withHttpConnection("https://api.vxtwitter.com/Twitter/status/$cleanId") { vxConn ->
                 vxConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 vxConn.connectTimeout = 10000
                 vxConn.readTimeout = 10000
                 if (vxConn.responseCode in 200..299) {
-                    val resp = vxConn.inputStream.bufferedReader().use { it.readText() }
+                    val resp = readMetadata(vxConn)
                     val json = JSONObject(resp)
                     val mediaList = json.optJSONArray("media_extended")
                     if (mediaList != null) {
@@ -855,8 +857,9 @@ internal class DownloadEngine(
                         }
                     }
                 }
-            } catch (vxErr: Throwable) {
-                android.util.Log.w("LocalFlux", "VxTwitter API error: ${vxErr.message}")
+                }
+            } catch (vxErr: Exception) {
+                runtime.diagnostics.record("twitter_fallback_error", jobId, vxErr)
             }
         }
 
@@ -866,7 +869,7 @@ internal class DownloadEngine(
 
         val isMp3 = format.equals("mp3", ignoreCase = true)
         val rawFile = File(cacheDir, "raw_${jobId}.mp4")
-        streamHttpFile(streamUrl, rawFile, jobId, displayLabel)
+        streamHttpFile(requireNotNull(streamUrl) { "No media stream was resolved" }, rawFile, jobId, displayLabel)
 
         if (rawFile.exists() && rawFile.length() > 0L) {
             if (isMp3) {
@@ -1029,7 +1032,7 @@ internal class DownloadEngine(
         jobId: String,
         displayLabel: String
     ) {
-        val conn = java.net.URL(playlistUrl).openConnection() as java.net.HttpURLConnection
+        val text = withHttpConnection(playlistUrl) { conn ->
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
         conn.instanceFollowRedirects = true
@@ -1039,7 +1042,8 @@ internal class DownloadEngine(
             throw IOException("Failed to load HLS variant playlist (HTTP ${conn.responseCode})")
         }
 
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
+            readMetadata(conn, 4 * 1024 * 1024)
+        }
         val baseUrl = playlistUrl.substringBeforeLast('/') + "/"
         val chunkUrls = ArrayList<String>()
 
@@ -1079,7 +1083,7 @@ internal class DownloadEngine(
                 var chunkSuccess = false
                 while (chunkRetries > 0 && !chunkSuccess) {
                     try {
-                        val cConn = java.net.URL(chunkUrl).openConnection() as java.net.HttpURLConnection
+                        withHttpConnection(chunkUrl) { cConn ->
                         cConn.connectTimeout = 12000
                         cConn.readTimeout = 15000
                         cConn.instanceFollowRedirects = true
@@ -1089,6 +1093,8 @@ internal class DownloadEngine(
                             cConn.inputStream.use { cis ->
                                 var read: Int
                                 while (cis.read(buffer).also { read = it } != -1) {
+                                    if (runtime.isStopping() || synchronized(activeJobIds) { !activeJobIds.contains(jobId) })
+                                        throw kotlinx.coroutines.CancellationException("Download interrupted")
                                     fos.write(buffer, 0, read)
                                     downloadedBytes += read
                                 }
@@ -1097,7 +1103,9 @@ internal class DownloadEngine(
                         } else {
                             throw IOException("HTTP ${cConn.responseCode} downloading segment $index")
                         }
+                        }
                     } catch (ce: Exception) {
+                        if (runtime.isStopping() || synchronized(activeJobIds) { !activeJobIds.contains(jobId) }) throw ce
                         chunkRetries--
                         if (chunkRetries == 0) throw ce
                         Thread.sleep(300)
@@ -1141,7 +1149,7 @@ internal class DownloadEngine(
                 })
             }
 
-            val conn = java.net.URL("https://gql.twitch.tv/gql").openConnection() as java.net.HttpURLConnection
+            val jsonObj = withHttpConnection("https://gql.twitch.tv/gql") { conn ->
             conn.requestMethod = "POST"
             conn.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko")
             conn.setRequestProperty("Content-Type", "application/json")
@@ -1153,8 +1161,8 @@ internal class DownloadEngine(
                 os.write(tokenPayload.toString().toByteArray(Charsets.UTF_8))
             }
 
-            val resp = conn.inputStream.bufferedReader().use { it.readText() }
-            val jsonObj = JSONObject(resp)
+                JSONObject(readMetadata(conn))
+            }
             val tokObj = jsonObj.optJSONObject("data")?.optJSONObject("videoPlaybackAccessToken")
                 ?: throw IllegalStateException("Failed to get Twitch VOD playback access token")
 
@@ -1162,7 +1170,7 @@ internal class DownloadEngine(
             val sig = tokObj.getString("signature")
 
             val usherUrl = "https://usher.ttvnw.net/vod/v2/$vodId.m3u8?sig=$sig&token=${java.net.URLEncoder.encode(token, "UTF-8")}&allow_source=true&allow_audio_only=true&include_unavailable=true&platform=web&player_backend=mediaplayer&playlist_include_framerate=true&supported_codecs=av1,h265,h264"
-            val usherConn = java.net.URL(usherUrl).openConnection() as java.net.HttpURLConnection
+            val m3u8Text = withHttpConnection(usherUrl) { usherConn ->
             usherConn.connectTimeout = 12000
             usherConn.readTimeout = 12000
 
@@ -1170,7 +1178,8 @@ internal class DownloadEngine(
                 throw IllegalStateException("This Twitch VOD is subscriber-only or restricted.")
             }
 
-            val m3u8Text = usherConn.inputStream.bufferedReader().use { it.readText() }
+                readMetadata(usherConn, 4 * 1024 * 1024)
+            }
             val lines = m3u8Text.lines()
             var selectedUrl: String? = null
             var firstUrl: String? = null
@@ -1209,7 +1218,7 @@ internal class DownloadEngine(
                 })
             }
 
-            val conn = java.net.URL("https://gql.twitch.tv/gql").openConnection() as java.net.HttpURLConnection
+            val clipObj = withHttpConnection("https://gql.twitch.tv/gql") { conn ->
             conn.requestMethod = "POST"
             conn.setRequestProperty("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko")
             conn.setRequestProperty("Content-Type", "application/json")
@@ -1221,9 +1230,9 @@ internal class DownloadEngine(
                 os.write(clipPayload.toString().toByteArray(Charsets.UTF_8))
             }
 
-            val resp = conn.inputStream.bufferedReader().use { it.readText() }
-            val clipObj = JSONObject(resp).optJSONObject("data")?.optJSONObject("clip")
+                JSONObject(readMetadata(conn)).optJSONObject("data")?.optJSONObject("clip")
                 ?: throw IllegalStateException("Twitch clip not found: $slug")
+            }
 
             val tokenObj = clipObj.optJSONObject("playbackAccessToken")
                 ?: throw IllegalStateException("Missing clip playback token")
@@ -1511,7 +1520,7 @@ internal class DownloadEngine(
                 return
             }
         } catch (t: Exception) {
-            android.util.Log.w("LocalFlux", "FFmpeg ID3 tagging failed: ${t.message}", t)
+            runtime.diagnostics.record("tagging_error", runningJobId, t)
         }
     }
 
@@ -1575,13 +1584,26 @@ internal class DownloadEngine(
         }
     }
 
-    private fun readMetadata(connection: java.net.HttpURLConnection): String = connection.inputStream.bufferedReader().use { reader ->
+    private fun <T> withHttpConnection(url: String, block: (java.net.HttpURLConnection) -> T): T =
+        withHttpConnection(java.net.URL(url).openConnection() as java.net.HttpURLConnection, block)
+
+    internal fun <T> withHttpConnection(connection: java.net.HttpURLConnection, block: (java.net.HttpURLConnection) -> T): T {
+        activeConnection = connection
+        try {
+            return block(connection)
+        } finally {
+            connection.disconnect()
+            if (activeConnection === connection) activeConnection = null
+        }
+    }
+
+    internal fun readMetadata(connection: java.net.HttpURLConnection, maxCharacters: Int = 1024 * 1024): String = connection.inputStream.bufferedReader().use { reader ->
         val text = StringBuilder()
         val buffer = CharArray(4096)
         while (true) {
             val count = reader.read(buffer)
             if (count < 0) break
-            if (text.length + count > 1024 * 1024) throw IOException("Metadata response is too large")
+            if (text.length + count > maxCharacters) throw IOException("Metadata response is too large")
             text.append(buffer, 0, count)
         }
         text.toString()
