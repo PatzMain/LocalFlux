@@ -18,13 +18,16 @@
     "test:integration": "vitest run --dir src/tests/integration",
     "test:android": "powershell -ExecutionPolicy Bypass -File ./build-apk.ps1 -SkipSign",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "security:source": "node scripts/check-public-source.mjs",
+    "security:checks": "node --test scripts/check-public-source.checks.mjs",
+    "security:history": "node scripts/check-public-source.mjs --history",
+    "security:rust": "node scripts/audit-rust.mjs",
+    "apk:size": "node scripts/apk-size.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",
     "@tauri-apps/plugin-dialog": "^2.0.0",
-    "@tauri-apps/plugin-fs": "^2.0.0",
-    "@tauri-apps/plugin-shell": "^2.0.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",
@@ -43,7 +46,7 @@
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
-    "vitest": "^3.0.5"
+    "vitest": "^4.1.11"
   },
   "allowScripts": {
     "esbuild@0.25.12": true

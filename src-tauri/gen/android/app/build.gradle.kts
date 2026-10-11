@@ -13,6 +13,18 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Optional private signing configuration. Never commit this file or the key.
+val unsignedRelease = project.findProperty("unsignedRelease")?.toString() == "true"
+val signingProperties = Properties().apply {
+    val propFile = file("signing.properties")
+    if (!unsignedRelease && propFile.exists()) propFile.inputStream().use { load(it) }
+}
+val signingFields = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val hasSigningConfig = signingFields.all { !signingProperties.getProperty(it).isNullOrBlank() }
+require(signingProperties.isEmpty || hasSigningConfig) {
+    "signing.properties must contain storeFile, storePassword, keyAlias and keyPassword"
+}
+
 android {
     compileSdk = 36
     namespace = "com.localflux.app"
@@ -32,18 +44,13 @@ android {
     }
     signingConfigs {
         create("release") {
-            val customKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-            val keystoreFile = when {
-                !customKeystorePath.isNullOrEmpty() -> file(customKeystorePath)
-                file("localflux-release.jks").exists() -> file("localflux-release.jks")
-                file("../../../../.keystore/release.keystore").exists() -> file("../../../../.keystore/release.keystore")
-                else -> file("localflux-release.jks")
-            }
-            if (keystoreFile.exists()) {
+            if (hasSigningConfig) {
+                val keystoreFile = file(signingProperties.getProperty("storeFile"))
+                require(keystoreFile.isFile) { "Configured release keystore is missing" }
                 storeFile = keystoreFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
-                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "localflux"
-                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
                 enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
@@ -66,9 +73,10 @@ android {
         }
         getByName("release") {
             manifestPlaceholders["usesCleartextTraffic"] = "false"
-            signingConfig = signingConfigs.getByName("release")
+            if (hasSigningConfig) signingConfig = signingConfigs.getByName("release")
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -82,9 +90,12 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        checkReleaseBuilds = true
+        abortOnError = true
     }
     packaging {
         jniLibs {
@@ -110,6 +121,7 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
 }

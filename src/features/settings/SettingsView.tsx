@@ -17,11 +17,12 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { SettingsAppUpdateCard } from "./components/SettingsAppUpdateCard";
-import { safeInvoke, updateAndroidEngine } from "../../utils/ipc";
+import { hasDurableAndroidQueue, safeInvoke, updateAndroidEngine } from "../../utils/ipc";
 
 export const SettingsView: React.FC = () => {
   const [isUpdatingEngine, setIsUpdatingEngine] = React.useState(false);
   const [engineStatusMsg, setEngineStatusMsg] = React.useState<string | null>(null);
+  const [downloadDiagnostics, setDownloadDiagnostics] = React.useState<string | null>(null);
 
   const {
     settings,
@@ -66,7 +67,9 @@ export const SettingsView: React.FC = () => {
   const handleEmergencyCleanup = async () => {
     try {
       await safeInvoke("emergency_cleanup");
-      alert("Emergency cleanup executed: all child processes terminated and temporary scratch files purged.");
+      alert(hasDurableAndroidQueue()
+        ? "Downloads stopped. Unfinished songs remain saved; temporary files are cleaned when processing stops."
+        : "Emergency cleanup executed: all child processes terminated and temporary scratch files purged.");
     } catch (e) {
       console.error(e);
     }
@@ -81,6 +84,17 @@ export const SettingsView: React.FC = () => {
         </h2>
       </div>
 
+      {hasDurableAndroidQueue() && (
+        <details className="rounded-xl border border-white/10 bg-slate-900/70 p-4 text-sm text-slate-300">
+          <summary>Download diagnostics</summary>
+          <p className="my-3 text-xs text-slate-400">Local queue and memory events. Song titles and media links are excluded.</p>
+          <Button size="sm" variant="secondary" onClick={async () => {
+            try { setDownloadDiagnostics(await safeInvoke<string>("get_download_diagnostics")); }
+            catch { setDownloadDiagnostics("Unable to read diagnostics. Reopen the app and try again."); }
+          }}>Load local diagnostics</Button>
+          {downloadDiagnostics !== null && <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap text-xs">{downloadDiagnostics || "No download events recorded yet."}</pre>}
+        </details>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Storage Destination Card (Catalyst-Mobile SAF style) */}
         <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 space-y-4 shadow-xl backdrop-blur-xl">

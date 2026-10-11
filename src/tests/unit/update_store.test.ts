@@ -17,6 +17,7 @@ const storageMock = (() => {
 describe('Update Store (Zustand)', () => {
   beforeEach(() => {
     storageMock.clear();
+    updateService.setStoredGitHubToken('');
     useUpdateStore.setState({
       hasUpdate: false,
       updateInfo: null,
@@ -41,11 +42,11 @@ describe('Update Store (Zustand)', () => {
     storageMock.clear();
   });
 
-  it('sets and persists github token', () => {
+  it('uses a github token without persisting it', () => {
     const store = useUpdateStore.getState();
     store.setGithubToken('ghp_test_token');
     expect(useUpdateStore.getState().githubToken).toBe('ghp_test_token');
-    expect(localStorage.getItem('localflux_github_pat')).toBe('ghp_test_token');
+    expect(localStorage.getItem('localflux_github_pat')).toBeNull();
   });
 
   it('validates and saves valid fine-grained token', async () => {
@@ -61,7 +62,7 @@ describe('Update Store (Zustand)', () => {
     expect(state.githubToken).toBe('github_pat_valid123');
     expect(state.tokenValidationStatus).toBe('valid');
     expect(state.tokenValidationError).toBeNull();
-    expect(localStorage.getItem('localflux_github_pat')).toBe('github_pat_valid123');
+    expect(localStorage.getItem('localflux_github_pat')).toBeNull();
   });
 
   it('handles invalid token in saveAndValidateToken without saving', async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   CheckSquare,
   Clock,
@@ -15,6 +15,7 @@ import { Badge } from "../../components/ui/Badge";
 import { SpotifyIcon } from "../../components/ui/BrandIcons";
 import { MediaInfo, TrackItem } from "../../types";
 import { formatDuration } from "../../utils/formatters";
+import { Pagination, pageSlice } from "../../components/ui/Pagination";
 
 export interface SpotifyTracklistProps {
   mediaInfo: MediaInfo;
@@ -38,8 +39,11 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
     () => new Set(initialTracks.map((t) => t.id))
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [searchQuery, mediaInfo]);
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => { audioRef.current?.pause(); }, []);
 
   // Filter tracks by title or artist
   const filteredTracks = useMemo(() => {
@@ -125,7 +129,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
             </div>
           )}
 
-          <div className="flex-1 min-w-0 space-y-1.5">
+          <div className="flex-1 min-w-0 w-full sm:w-auto space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="cyan" className="uppercase font-mono text-[10px] tracking-wider">
                 Spotify {mediaInfo.collection_type || "Collection"}
@@ -154,7 +158,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter tracks by title or artist..."
-              className="w-full pl-9 pr-8 py-2 rounded-lg bg-gray-950/70 border border-white/10 text-xs sm:text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
+              className="w-full min-h-[44px] pl-9 pr-8 py-2 rounded-lg bg-gray-950/70 border border-white/10 text-base sm:text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
             />
             {searchQuery && (
               <button
@@ -195,7 +199,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
             <p className="text-sm">No tracks matched &quot;{searchQuery}&quot;</p>
           </div>
         ) : (
-          filteredTracks.map((track) => {
+          pageSlice(filteredTracks, page).map((track) => {
             const isSelected = selectedIds.has(track.id);
             const isPlaying = activePreviewId === track.id;
             const durationFormatted = track.duration_ms
@@ -279,9 +283,10 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
         )}
       </div>
 
+      <Pagination count={filteredTracks.length} page={page} onChange={setPage} />
       {/* 3. Sticky Bottom Enqueue Action Bar */}
-      <div className="sticky bottom-0 p-3 sm:p-4 rounded-xl border border-cyan-500/30 bg-gray-950/90 backdrop-blur-md shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+      <div className="playlist-actions sticky bottom-20 md:bottom-4 p-3 sm:p-4 rounded-xl border border-cyan-500/30 bg-gray-950/90 backdrop-blur-md shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="flex flex-wrap min-w-0 items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs text-gray-400">Selected:</span>
             <Badge variant="cyan" className="font-mono text-xs px-2 py-0.5">
@@ -302,7 +307,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
           size="md"
           disabled={selectedTracksList.length === 0 || isEnqueuing}
           onClick={() => onEnqueueSelected(selectedTracksList)}
-          className="w-full sm:w-auto min-w-[200px] flex items-center justify-center gap-2 font-bold shadow-lg shadow-cyan-500/20"
+          className="scroll-mb-24 w-full sm:w-auto min-w-0 sm:min-w-[200px] flex items-center justify-center gap-2 font-bold shadow-lg shadow-cyan-500/20"
         >
           <Download className="w-4 h-4" />
           <span>

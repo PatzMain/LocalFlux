@@ -8,19 +8,6 @@ pub struct BinaryPaths {
 
 impl BinaryPaths {
     pub fn discover() -> Self {
-        // 1. Check custom environment variable override
-        if let Ok(custom_dir) = std::env::var("LOCALFLUX_BIN_DIR") {
-            let custom_path = PathBuf::from(custom_dir);
-            let ytdlp = custom_path.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" });
-            let ffmpeg = custom_path.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-            if ytdlp.exists() && ffmpeg.exists() {
-                return BinaryPaths {
-                    ytdlp: ytdlp.to_string_lossy().to_string(),
-                    ffmpeg: ffmpeg.to_string_lossy().to_string(),
-                };
-            }
-        }
-
         #[cfg(target_os = "android")]
         {
             // On Android, binaries can reside in nativeLibraryDir (as libffmpeg.so / libytdlp.so)
@@ -90,4 +77,3 @@ impl BinaryPaths {
         }
     }
 }
-

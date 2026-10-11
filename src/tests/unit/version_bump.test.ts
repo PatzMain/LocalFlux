@@ -59,6 +59,8 @@ describe('Version Bumper (Unified Versioning Sync)', () => {
         path.join(tempDir, 'src-tauri', 'Cargo.toml'),
         `[package]\nname = "localflux"\nversion = "0.1.0"\n\n[dependencies]\ntauri = "2.0"\n`
       );
+      fs.writeFileSync(path.join(tempDir, 'src-tauri', 'Cargo.lock'),
+        'version = 4\n\n[[package]]\nname = "another-crate"\nversion = "0.1.0"\n\n[[package]]\nname = "localflux"\nversion = "0.1.0"\ndependencies = ["another-crate"]\n');
 
       // Create test tauri.conf.json
       fs.writeFileSync(
@@ -92,6 +94,9 @@ describe('Version Bumper (Unified Versioning Sync)', () => {
       const cargo = fs.readFileSync(path.join(tempDir, 'src-tauri', 'Cargo.toml'), 'utf8');
       expect(cargo).toContain('version = "0.1.1"');
       expect(cargo).toContain('tauri = "2.0"'); // dependency unchanged
+      const lock = fs.readFileSync(path.join(tempDir, 'src-tauri', 'Cargo.lock'), 'utf8');
+      expect(lock).toContain('name = "localflux"\nversion = "0.1.1"');
+      expect(lock).toContain('name = "another-crate"\nversion = "0.1.0"');
 
       // Verify tauri.conf.json
       const tauriConf = JSON.parse(fs.readFileSync(path.join(tempDir, 'src-tauri', 'tauri.conf.json'), 'utf8'));

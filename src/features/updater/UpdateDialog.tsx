@@ -51,9 +51,9 @@ export const UpdateDialog: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div role="dialog" aria-modal="true" aria-label="App update" className="relative min-w-0 w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-800/80 bg-slate-900/50">
+        <div className="flex flex-wrap shrink-0 gap-2 items-center justify-between p-4 border-b border-slate-800/80 bg-slate-900/50">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
               <Sparkles className="w-5 h-5" />
@@ -94,7 +94,7 @@ export const UpdateDialog: React.FC = () => {
         </div>
 
         {/* Content Body */}
-        <div className="p-4 space-y-4 overflow-y-auto flex-1 text-slate-200">
+        <div className="p-4 min-h-0 space-y-4 overflow-y-auto flex-1 text-slate-200 break-words">
           {/* Metadata Card */}
           <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
             <span className="text-slate-400">Release Details</span>
@@ -198,7 +198,7 @@ export const UpdateDialog: React.FC = () => {
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-800/80 bg-slate-900/50 flex items-center gap-2">
+        <div className="p-4 shrink-0 border-t border-slate-800/80 bg-slate-900/50 flex flex-wrap items-center gap-2">
           {isDownloading ? (
             <button
               type="button"

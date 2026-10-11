@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   AlertCircle,
   Check,
@@ -24,6 +24,7 @@ import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } 
 import { useDownloadStore } from "../../stores/downloadStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { SpotifyTracklist } from "./SpotifyTracklist";
+import { readClipboardText } from "../../utils/clipboard";
 
 export interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -51,6 +52,8 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   const [format, setFormat] = useState<MediaFormatType>("mp4");
   const [quality, setQuality] = useState<MediaQuality>("best");
   const [downloading, setDownloading] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const urlInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchSettings();
@@ -226,13 +229,16 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   };
 
   const handlePaste = async () => {
+    setPasting(true);
+    setError(null);
     try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        setUrl(text.trim());
-      }
+      setUrl(await readClipboardText());
+      setMediaInfo(null);
     } catch (e) {
-      console.warn("Clipboard access denied:", e);
+      setError(e instanceof Error ? e.message : "Unable to read clipboard");
+      urlInput.current?.focus();
+    } finally {
+      setPasting(false);
     }
   };
 
@@ -251,8 +257,8 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     <div className="space-y-6 pb-28 md:pb-12 pt-2 animate-fadeIn">
       {/* Hero Media URL Input Box */}
       <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="media-url" className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <span>Media Source Link</span>
           </label>
           {detectedProvider && (
@@ -266,6 +272,8 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
         {/* Input Bar with Paste CTA */}
         <div className="relative flex items-center">
           <input
+            id="media-url"
+            ref={urlInput}
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -292,10 +300,11 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               <button
                 type="button"
                 onClick={handlePaste}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition active:scale-95 border border-white/10"
+                disabled={pasting}
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition active:scale-95 border border-white/10 disabled:opacity-50"
               >
-                <Clipboard className="size-3.5" />
-                <span>Paste</span>
+                {pasting ? <Loader2 className="size-3.5 animate-spin" /> : <Clipboard className="size-3.5" />}
+                <span>{pasting ? "Pasting…" : "Paste"}</span>
               </button>
             )}
           </div>
@@ -324,7 +333,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
 
         {/* Error Banner */}
         {error && (
-          <div className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 text-rose-300 text-sm animate-fadeIn">
+          <div role="alert" className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 text-rose-300 text-sm animate-fadeIn">
             <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-400" />
             <p className="flex-1 leading-snug">{error}</p>
           </div>

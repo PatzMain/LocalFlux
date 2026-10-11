@@ -10,7 +10,7 @@ import { useDownloadStore } from "./stores/downloadStore";
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>("converter");
-  const { init, activeJobs } = useDownloadStore();
+  const { init, activeJobs, needsResume } = useDownloadStore();
   const checkUpdates = useUpdateStore((s) => s.check);
 
   useEffect(() => {
@@ -19,15 +19,17 @@ export function App() {
     checkUpdates(false);
   }, [init, checkUpdates]);
 
+  useEffect(() => { if (needsResume) setActiveTab("downloads"); }, [needsResume]);
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-sky-500/30">
+    <div className="app-shell min-w-0 bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-sky-500/30">
       <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         activeDownloadsCount={activeJobs.length}
       />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <main className="flex-1 min-w-0 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         {activeTab === "converter" && (
           <ConverterView onDownloadStarted={() => setActiveTab("downloads")} />
         )}

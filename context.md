@@ -66,7 +66,7 @@ src/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
     layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)
   stores/
-    downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
+    downloadStore.ts    # Android SQLite bridge, durable batch admission/recovery; desktop localStorage and revision-aware event merging
     settingsStore.ts    # Settings store for user-chosen storage without presets, /internal/{folder} and /sdcard/{folder} display formatting, native SAF synchronization, and live storage verification
   utils/
     formatters.ts       # Duration, bytes, date formatting
@@ -97,8 +97,8 @@ src-tauri/
       SafBridge.kt                    # Catalyst-Mobile SAF bridge: pickDirectory, getPersistedDirectoryUri, clearPersistedDirectoryUri, isPermissionValid (normalized URI matching), verifyStorageLocation, clean /internal and /sdcard path format, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
-    app/localflux-release.jks         # Integrated Gradle release keystore
-    app/build.gradle.kts              # isMinifyEnabled=false (rock-solid runtime stability), dynamic versionCode/versionName, integrated signingConfigs
+    app/signing.properties           # Ignored private signing configuration; keystore remains local
+    app/build.gradle.kts              # R8/resource shrinking, dynamic versions, explicit private release signing
 
 scripts/
   dev-backend.ts        # Vite Node.js dev middleware (real media resolution, yt-dlp execution, playable fixtures, SSE events)
@@ -106,7 +106,7 @@ scripts/
   bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
   publish-release.mjs   # Parallel GitHub release publisher targeting strictly current version APK and release APK (Catalyst Mobile pattern)
 
-build-apk.ps1           # Catalyst-Mobile architecture: NDK LLD linker, smart SHA-256 Rust cache stamp, parallel Gradle daemon, dist-apk pruning, apksigner verification
+build-apk.ps1           # Explicit SDK/JDK/NDK paths, optimized locked Cargo build, generated toolchain metadata, release checks, apksigner verification and APK size reporting
 
 ## Available Commands & Verification
 - `npm run dev`: Starts local Vite development server with Node dev backend for real browser testing.

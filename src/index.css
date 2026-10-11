@@ -3,18 +3,43 @@
 @tailwind utilities;
 
 @layer utilities {
-  /* Safe areas - native root view manages system bar framing; zeroed to prevent double padding */
+  /* Native consumes system insets; browser safe areas retain minimum content spacing. */
   .safe-bottom {
-    padding-bottom: 0px;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
   }
 
   .safe-top {
-    padding-top: 0px;
+    padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
   }
 }
 
 :root {
   color-scheme: dark;
+}
+
+html, body, #root {
+  min-width: 0;
+  width: 100%;
+}
+
+html {
+  scroll-padding-top: 5rem;
+  scroll-padding-bottom: 6rem;
+}
+
+/* A sticky action bar consumes too much of a landscape/keyboard-sized viewport. */
+@media (max-height: 500px) {
+  .playlist-actions { position: static; }
+}
+
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+input, select, textarea {
+  min-width: 0;
+  max-width: 100%;
 }
 
 body {

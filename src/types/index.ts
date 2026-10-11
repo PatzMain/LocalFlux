@@ -46,6 +46,8 @@ export interface MediaInfo {
 }
 
 export interface DownloadRequest {
+  /** Stable admission ID, reused when retrying a batch submission. */
+  id?: string;
   url: string;
   provider: string;
   title?: string;
@@ -60,11 +62,16 @@ export interface DownloadRequest {
 }
 
 export interface DownloadJob {
+  /** Native ordering guard for racing admission, snapshots and progress events. */
+  _revision?: number;
   id: string;
   source_url: string;
   provider: string;
   title: string;
   author?: string;
+  album?: string;
+  output_dir?: string;
+  keep_partial?: boolean;
   thumbnail?: string;
   requested_format: MediaFormatType;
   quality: MediaQuality;

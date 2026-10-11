@@ -29,7 +29,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       aria-label="Mobile Navigation"
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/90 backdrop-blur-2xl border-t border-white/[0.08] px-3 py-2 safe-bottom shadow-2xl"
     >
-      <div className="flex justify-around items-center max-w-md mx-auto">
+      <div className="grid grid-cols-4 items-center max-w-md mx-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -38,7 +38,7 @@ export const Navigation: React.FC<NavigationProps> = ({
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               type="button"
-              className={`relative flex flex-col items-center justify-center min-w-[56px] min-h-[46px] px-2 py-1 rounded-2xl transition-all duration-150 select-none active:scale-95 ${
+              className={`relative flex flex-col items-center justify-center min-w-0 min-h-[46px] px-2 py-1 rounded-2xl transition-all duration-150 select-none active:scale-95 ${
                 isActive
                   ? "text-sky-400 font-semibold"
                   : "text-slate-400 hover:text-slate-200"
@@ -50,9 +50,9 @@ export const Navigation: React.FC<NavigationProps> = ({
                     isActive ? "scale-110 text-sky-400" : "text-slate-400"
                   }`}
                 />
-                {tab.badge !== null && (
+                {tab.badge != null && (
                   <span className="absolute -top-1.5 -right-2.5 bg-sky-500 text-slate-950 text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full min-w-[17px] text-center shadow-md tabular-nums">
-                    {tab.badge}
+                    {tab.badge > 99 ? "99+" : tab.badge}
                   </span>
                 )}
               </div>

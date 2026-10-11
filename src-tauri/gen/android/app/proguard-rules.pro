@@ -16,8 +16,9 @@
 }
 
 # Keep LocalFlux App Bridges and Activities
--keep class com.localflux.app.** { *; }
--keepclassmembers class com.localflux.app.** { *; }
+-keep class com.localflux.app.MainActivity { *; }
+-keep class com.localflux.app.SafBridge { *; }
+-keep class com.localflux.app.DownloaderBridge { *; }
 
 # Keep youtubedl-android, FFmpeg, and Common packages
 -keep class com.yausername.youtubedl_android.** { *; }

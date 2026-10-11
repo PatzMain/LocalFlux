@@ -61,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Desktop / Tablet Navigation Pills (Hidden on Mobile) */}
         {setActiveTab && (
-          <nav className="hidden md:flex items-center gap-1.5 bg-slate-900/80 p-1 rounded-2xl border border-white/10 shadow-inner">
+          <nav aria-label="Main Navigation" className="hidden md:flex shrink-0 items-center gap-1 bg-slate-900/80 p-1 rounded-2xl border border-white/10 shadow-inner">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -78,9 +78,9 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Icon className={`size-4 ${isActive ? "text-sky-400" : "text-slate-400"}`} />
                   <span>{item.label}</span>
-                  {item.badge !== null && (
+                  {item.badge != null && (
                     <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold font-mono bg-sky-500 text-slate-950 tabular-nums">
-                      {item.badge}
+                      {item.badge > 99 ? "99+" : item.badge}
                     </span>
                   )}
                 </button>
@@ -92,8 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Private Local Badge */}
         <div className="flex items-center space-x-1.5 text-xs text-emerald-400 font-medium bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full shrink-0 shadow-sm">
           <ShieldCheck className="size-3.5" />
-          <span className="hidden sm:inline">100% Local &amp; Private</span>
-          <span className="sm:hidden">Private</span>
+          <span className="hidden lg:inline">Local &amp; Private</span>
         </div>
       </div>
     </header>
