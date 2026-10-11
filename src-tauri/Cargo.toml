@@ -1,6 +1,6 @@
 [package]
 name = "localflux"
-version = "0.5.0"
+version = "0.6.0"
 description = "Purely local Android & Desktop media converter and downloader"
 authors = ["LocalFlux Team"]
 edition = "2021"

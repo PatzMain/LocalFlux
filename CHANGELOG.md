@@ -4,6 +4,24 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-10-11
+
+### Added
+- Android saves entire batches to SQLite before starting, with stable job IDs and one foreground-service worker. Interrupted submissions can be retried without duplicate jobs.
+- Saved queue/history recovery and **Resume remaining songs** after reopening. Legacy records migrate once; missing or revoked destination permissions require a valid folder before resuming.
+- Interrupted exports are checked before retrying, preserving completed files. Local bounded diagnostics record job/service failures and memory without song titles or media URLs.
+
+### Fixed
+- Android Paste uses native clipboard access, with helpful feedback for empty or inaccessible clipboards.
+- Phone, tablet, landscape and keyboard layouts adapt to available space. Playlist actions stay clear of bottom navigation, and update dialogs scroll on short screens.
+- Spotify playlists, queue and history render 50 rows per page. Android progress updates are throttled and no longer rewrite full localStorage queues.
+- HTTP streams/connections and FFmpeg processes are released reliably on completion, cancellation and service interruption. Engine initialization and folder failures preserve remaining jobs.
+- Release version synchronization now includes Cargo.lock. Release builds retain the existing signing identity and use optimized packaging.
+
+### Validation
+- Passed frontend, TypeScript, Rust and Android automated checks, including 51/100/500-song admission and recovery fixtures and ten browser screen sizes.
+- A physical-device 100-song stress run, screen-lock behavior and memory measurement remain pending; see ANDROID_VALIDATION.md.
+
 ## [0.5.0] - 2026-09-26
 
 ### Added
