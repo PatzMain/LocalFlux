@@ -440,6 +440,24 @@ async fn execute_download_pipeline(
         };
         let final_scratch = scratch_dir.join(format!("{}.mp3", prefix));
 
+        // Attempt downloading cover art thumbnail if provided
+        let cover_file = scratch_dir.join("cover.jpg");
+        let has_cover = if let Some(thumb_url) = request.thumbnail.as_deref() {
+            if !thumb_url.trim().is_empty() {
+                match crate::providers::spotify_dl::download_cover_image(thumb_url.trim(), &cover_file).await {
+                    Ok(_) => true,
+                    Err(e) => {
+                        log::warn!("Could not fetch Spotify album artwork for tagging: {e}");
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
         crate::providers::spotify_dl::tag_spotify_mp3(
             &bins.ffmpeg,
             &raw_file,
@@ -447,6 +465,7 @@ async fn execute_download_pipeline(
             Some(title),
             Some(author),
             album,
+            if has_cover { Some(&cover_file) } else { None },
         ).await?;
 
         let safe_name = sanitize_filename(&format!("{}.mp3", prefix));

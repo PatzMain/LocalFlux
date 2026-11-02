@@ -153,6 +153,10 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("-x");
             args.push("--audio-format");
             args.push("mp3");
+            args.push("--embed-thumbnail");
+            args.push("--embed-metadata");
+            args.push("--convert-thumbnails");
+            args.push("jpg");
             args.push("--no-abort-on-error");
             match quality {
                 RequestedQuality::Best | RequestedQuality::High => {

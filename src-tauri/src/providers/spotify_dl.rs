@@ -234,7 +234,36 @@ where
     Ok(())
 }
 
-/// Applies verified ID3 metadata to the downloaded MP3 using local FFmpeg.
+/// Downloads cover artwork image from URL to a scratch path.
+pub async fn download_cover_image(
+    image_url: &str,
+    scratch_path: &Path,
+) -> Result<(), AppError> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| AppError::new(AppErrorCode::DownloadFailed, format!("Failed to create image HTTP client: {e}")))?;
+
+    let resp = client.get(image_url).send().await.map_err(|e| {
+        AppError::new(AppErrorCode::DownloadFailed, format!("Failed to download cover image: {e}"))
+    })?;
+
+    if !resp.status().is_success() {
+        return Err(AppError::new(AppErrorCode::DownloadFailed, format!("Cover image download status: {}", resp.status())));
+    }
+
+    let bytes = resp.bytes().await.map_err(|e| {
+        AppError::new(AppErrorCode::DownloadFailed, format!("Failed to read cover image bytes: {e}"))
+    })?;
+
+    tokio::fs::write(scratch_path, &bytes).await.map_err(|e| {
+        AppError::new(AppErrorCode::ConversionFailed, format!("Failed to write cover image: {e}"))
+    })?;
+
+    Ok(())
+}
+
+/// Applies verified ID3 metadata and optional cover artwork to the downloaded MP3 using local FFmpeg.
 pub async fn tag_spotify_mp3(
     ffmpeg_bin: &str,
     input_file: &Path,
@@ -242,15 +271,25 @@ pub async fn tag_spotify_mp3(
     title: Option<&str>,
     artist: Option<&str>,
     album: Option<&str>,
+    cover_image_path: Option<&Path>,
 ) -> Result<(), AppError> {
     let mut cmd = Command::new(ffmpeg_bin);
-    cmd.arg("-y")
-        .arg("-i")
-        .arg(input_file)
-        .arg("-codec")
-        .arg("copy")
-        .arg("-id3v2_version")
-        .arg("3");
+    cmd.arg("-y").arg("-i").arg(input_file);
+
+    let has_cover = cover_image_path.map(|p| p.exists() && std::fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false)).unwrap_or(false);
+    if has_cover {
+        if let Some(cover) = cover_image_path {
+            cmd.arg("-i").arg(cover);
+            cmd.arg("-map").arg("0:a").arg("-map").arg("1:v");
+            cmd.arg("-c:a").arg("copy");
+            cmd.arg("-c:v").arg("copy");
+            cmd.arg("-id3v2_version").arg("3");
+            cmd.arg("-metadata:s:v").arg("title=Album cover");
+            cmd.arg("-metadata:s:v").arg("comment=Cover (front)");
+        }
+    } else {
+        cmd.arg("-codec").arg("copy").arg("-id3v2_version").arg("3");
+    }
 
     if let Some(t) = title {
         if !t.trim().is_empty() {

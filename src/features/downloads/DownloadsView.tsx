@@ -130,6 +130,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       src={job.thumbnail}
                       alt={job.title}
                       className="size-14 object-cover rounded-2xl border border-white/10 shrink-0 bg-slate-950"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = 'none';
+                      }}
                     />
                   ) : (
                     <div className="size-14 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">

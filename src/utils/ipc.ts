@@ -254,6 +254,7 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           title: req.title,
           author: req.author,
           album: req.album,
+          thumbnail: req.thumbnail,
           keep_partial: req.keep_partial ?? true,
         });
         const resStr = bridge.startDownloadWithMeta

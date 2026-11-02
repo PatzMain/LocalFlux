@@ -364,12 +364,19 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
                   src={mediaInfo.thumbnail}
                   alt={mediaInfo.title}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover bg-slate-950 border border-white/10 shrink-0 shadow-md"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLElement).style.display = 'none';
+                    if (e.currentTarget.nextElementSibling) {
+                      (e.currentTarget.nextElementSibling as HTMLElement).style.display = 'flex';
+                    }
+                  }}
                 />
-              ) : (
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600">
-                  <FileVideo className="size-10" />
-                </div>
-              )}
+              ) : null}
+              <div
+                className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600 ${mediaInfo.thumbnail ? 'hidden' : ''}`}
+              >
+                <FileVideo className="size-10" />
+              </div>
 
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">

@@ -122,6 +122,9 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
               alt={mediaInfo.title}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg object-cover border border-white/10 shadow-lg shrink-0"
               loading="lazy"
+              onError={(e) => {
+                (e.currentTarget as HTMLElement).style.display = 'none';
+              }}
             />
           ) : (
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg bg-gray-800 border border-white/10 flex items-center justify-center text-cyan-400 shrink-0">

@@ -188,6 +188,7 @@ internal class DownloadEngine(
         var spotifyTitle: String? = null
         var spotifyArtist: String? = null
         var spotifyAlbum: String? = null
+        var mediaThumbnail: String? = null
 
         var isTwitter = false
         var twitterAuthor: String? = null
@@ -222,6 +223,7 @@ internal class DownloadEngine(
                 val rawAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
                 spotifyArtist = if (rawAuthor != null && !rawAuthor.equals("spotify", ignoreCase = true)) rawAuthor else null
                 spotifyAlbum = metaObj.optString("album").takeIf { it.isNotBlank() }
+                mediaThumbnail = metaObj.optString("thumbnail").takeIf { it.isNotBlank() }
                 twitterAuthor = metaObj.optString("author").takeIf { it.isNotBlank() }
                 tikTokTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
                 twitchTitle = metaObj.optString("title").takeIf { it.isNotBlank() }
@@ -303,6 +305,7 @@ internal class DownloadEngine(
                             spotifyTitle = spotifyTitle ?: "",
                             spotifyArtist = spotifyArtist ?: "",
                             spotifyAlbum = spotifyAlbum,
+                            thumbnailUrl = mediaThumbnail,
                             cacheDir = cacheDir,
                             displayLabel = displayLabel
                         )
@@ -331,7 +334,9 @@ internal class DownloadEngine(
                         if (format.equals("mp3", ignoreCase = true)) {
                             request.addOption("-x")
                             request.addOption("--audio-format", "mp3")
+                            request.addOption("--embed-thumbnail")
                             request.addOption("--add-metadata")
+                            request.addOption("--convert-thumbnails", "jpg")
                             request.addOption("--no-abort-on-error")
                             when (quality.lowercase()) {
                                 "medium" -> request.addOption("--audio-quality", "4")
@@ -1255,6 +1260,7 @@ internal class DownloadEngine(
         spotifyTitle: String,
         spotifyArtist: String,
         spotifyAlbum: String?,
+        thumbnailUrl: String?,
         cacheDir: File,
         displayLabel: String
     ): File {
@@ -1280,9 +1286,31 @@ internal class DownloadEngine(
 
         streamHttpFile(directUrl, rawFile, jobId, displayLabel)
 
-        // 3. Tag with MP3 metadata if available, then finalize file
+        // 3. Download cover image if present
+        var coverFile: File? = null
+        if (!thumbnailUrl.isNullOrBlank()) {
+            try {
+                val candidateCover = File(cacheDir, "cover_${jobId}.jpg")
+                withHttpConnection(thumbnailUrl) { imgConn ->
+                    imgConn.connectTimeout = 10000
+                    imgConn.readTimeout = 10000
+                    if (imgConn.responseCode in 200..299) {
+                        candidateCover.outputStream().use { os ->
+                            imgConn.inputStream.copyTo(os)
+                        }
+                    }
+                }
+                if (candidateCover.exists() && candidateCover.length() > 0L) {
+                    coverFile = candidateCover
+                }
+            } catch (t: Throwable) {
+                runtime.diagnostics.record("cover_art_error", jobId, t)
+            }
+        }
+
+        // 4. Tag with MP3 metadata and cover artwork if available, then finalize file
         if (rawFile.exists() && rawFile.length() > 0L) {
-            tagMp3(rawFile, cleanTitle, cleanArtist, spotifyAlbum)
+            tagMp3(rawFile, cleanTitle, cleanArtist, spotifyAlbum, coverFile)
             if (rawFile.renameTo(finalFile)) {
                 return finalFile
             }
@@ -1479,7 +1507,8 @@ internal class DownloadEngine(
         file: File,
         title: String,
         artist: String,
-        album: String?
+        album: String?,
+        coverFile: File? = null
     ) {
         try {
             if (!file.exists() || file.length() == 0L) return
@@ -1487,16 +1516,36 @@ internal class DownloadEngine(
             val cleanArtist = if (artist.equals("spotify", ignoreCase = true)) "" else artist.trim()
             val cleanAlbum = (album ?: "").trim()
 
-            // Tag with FFmpeg preserving complete UTF-8 Unicode ID3v2.3 tags
+            // Tag with FFmpeg preserving complete UTF-8 Unicode ID3v2.3 tags and optional cover art
             val taggedFile = File(file.parentFile, "tagged_${file.name}")
             val cmd = ArrayList<String>()
             cmd.add("-y")
             cmd.add("-i")
             cmd.add(file.absolutePath)
-            cmd.add("-codec")
-            cmd.add("copy")
-            cmd.add("-id3v2_version")
-            cmd.add("3")
+            val hasValidCover = coverFile != null && coverFile.exists() && coverFile.length() > 0L
+            if (hasValidCover) {
+                cmd.add("-i")
+                cmd.add(coverFile!!.absolutePath)
+                cmd.add("-map")
+                cmd.add("0:a")
+                cmd.add("-map")
+                cmd.add("1:v")
+                cmd.add("-c:a")
+                cmd.add("copy")
+                cmd.add("-c:v")
+                cmd.add("copy")
+                cmd.add("-id3v2_version")
+                cmd.add("3")
+                cmd.add("-metadata:s:v")
+                cmd.add("title=Album cover")
+                cmd.add("-metadata:s:v")
+                cmd.add("comment=Cover (front)")
+            } else {
+                cmd.add("-codec")
+                cmd.add("copy")
+                cmd.add("-id3v2_version")
+                cmd.add("3")
+            }
             if (cleanTitle.isNotEmpty()) {
                 cmd.add("-metadata")
                 cmd.add("title=$cleanTitle")

@@ -47,10 +47,11 @@ src/
   - Smart Media URL Extraction (`src/utils/clipboard.ts`): Strips surrounding text from mobile share snippets (e.g. `"Check out this song: https://..."`), normalizes Spotify URIs, and cleans trailing sentence punctuation.
   - 1-Tap Paste & Auto-Resolve: In `ConverterView.tsx`, pasting a recognized media URL automatically triggers metadata resolution.
 - **Storage Directory Dialog**: Tauri v2 capability permissions (`dialog:allow-open`, `dialog:allow-save`) enabled in `default.json` with native folder picker (`tauri_plugin_dialog::DialogExt`) implemented in `select_download_directory` for desktop, alongside SAF directory picker for Android.
-- **Spotify Metadata & Unicode Tagging**:
+- **Spotify Metadata, Cover Art & Unicode Tagging**:
   - Waterfall prioritization parses Spotify embed HTML (`__NEXT_DATA__`, `<title>` tags `Song - song and lyrics by Artist`, `og:description`) before oEmbed.
   - Strict author filter drops `"Spotify"` provider label as artist across frontend (`parser.ts`, `index.ts`), backend Rust (`spotify.rs`), and Android (`DownloaderBridge.kt`).
-  - Android MP3 tagging utilizes FFmpeg ID3v2.3 with full UTF-8 Unicode support (`-metadata title=... -metadata artist=...`), replacing legacy 128-byte Latin-1 ID3v1 writer to prevent `???` question mark corruption.
+  - Android and Desktop MP3 tagging utilizes FFmpeg ID3v2.3 with full UTF-8 Unicode support (`-metadata title=... -metadata artist=...`), replacing legacy 128-byte Latin-1 ID3v1 writer to prevent `???` question mark corruption.
+  - MP3 Cover Art & Metadata Image Loading: Automatic ID3v2 APIC front cover image embedding across yt-dlp (`--embed-thumbnail`, `--embed-metadata`, `--convert-thumbnails jpg`) and Spotify streaming (automated album art fetch + FFmpeg APIC stream mapping) across Desktop Rust and Android Kotlin engines.
   - Filename sanitization preserves Japanese, Cyrillic, Korean, accented characters, and smart quotes across all platforms.
 - **TikTok Direct Stream Fallback (TikWM)**:
   - Extended regex supports `/t/[a-zA-Z0-9_-]+` share links alongside `vm.tiktok.com`, `vt.tiktok.com`, and `/video/<id>`.
