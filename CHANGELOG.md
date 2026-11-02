@@ -4,6 +4,15 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-11-02
+
+### Added
+- **MP3 Metadata Cover Image Loading & Embedding**:
+  - Embedded cover artwork directly into MP3 ID3v2 APIC tags across Desktop and Android.
+  - Added `--embed-thumbnail`, `--embed-metadata`, and `--convert-thumbnails jpg` to yt-dlp arguments for MP3 downloads.
+  - Implemented automated album cover art downloading and FFmpeg APIC stream mapping (`-map 0:a -map 1:v`) for direct Spotify streaming.
+  - Hardened frontend image previews with graceful `onError` fallback placeholders across Converter, SpotifyTracklist, Downloads, and History views.
+
 ## [0.6.1] - 2026-11-02
 
 ### Fixed
