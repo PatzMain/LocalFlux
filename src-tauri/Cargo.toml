@@ -38,6 +38,9 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = "3.4"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_System_JobObjects",

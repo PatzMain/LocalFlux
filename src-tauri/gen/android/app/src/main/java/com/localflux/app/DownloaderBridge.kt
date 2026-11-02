@@ -1,5 +1,6 @@
 package com.localflux.app
 
+import android.app.Activity
 import android.content.Context
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -17,10 +18,12 @@ class DownloaderBridge(context: Context, private val webView: WebView) {
         if (operation == "read_clipboard") {
             webView.post {
                 try {
-                    check(webView.hasWindowFocus()) { "Open the app before pasting" }
+                    val activity = webView.context as? Activity
+                    val hasFocus = webView.hasWindowFocus() || activity?.hasWindowFocus() == true
+                    check(hasFocus) { "Open the app before pasting" }
                     runtime.reply(requestId, ClipboardAccess.read(webView.context))
-                } catch (_: Exception) {
-                    runtime.reply(requestId, null, "Clipboard access is unavailable. Touch and hold the link field to paste.")
+                } catch (failure: Exception) {
+                    runtime.reply(requestId, null, failure.message ?: "Clipboard access is unavailable. Touch and hold the link field to paste.")
                 }
             }
             return

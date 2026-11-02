@@ -88,18 +88,19 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     }
   }, [url]);
 
-  const handleResolve = async () => {
-    if (!url.trim()) return;
+  const handleResolve = async (targetUrl?: string | React.MouseEvent) => {
+    const resolvedUrl = (typeof targetUrl === "string" ? targetUrl : url).trim();
+    if (!resolvedUrl) return;
     setResolving(true);
     setError(null);
     setMediaInfo(null);
 
     try {
-      const provider = registry.findProviderForUrl(url.trim());
+      const provider = registry.findProviderForUrl(resolvedUrl);
       if (!provider) {
         throw new Error("No provider registered for this URL");
       }
-      const info = await provider.resolve(url.trim());
+      const info = await provider.resolve(resolvedUrl);
       setMediaInfo(info);
     } catch (e: any) {
       console.error(e);
@@ -232,8 +233,13 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     setPasting(true);
     setError(null);
     try {
-      setUrl(await readClipboardText());
+      const pasted = await readClipboardText();
+      setUrl(pasted);
       setMediaInfo(null);
+      const provider = registry.findProviderForUrl(pasted);
+      if (provider) {
+        handleResolve(pasted);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to read clipboard");
       urlInput.current?.focus();

@@ -44,6 +44,7 @@ pub fn run() {
             get_directory_presets,
             verify_storage_location,
             emergency_cleanup,
+            read_clipboard,
             get_system_info,
             get_app_version,
             parse_update_info,

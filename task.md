@@ -163,3 +163,12 @@
 
 
 
+
+- [x] 19. Fix & Enhance Paste Button Functionality Across Desktop & Android <!-- id: 19 -->
+  - [x] 19.1 Implement native Desktop clipboard reading command in Rust (`commands/system.rs`, `commands/mod.rs`, `lib.rs`, `Cargo.toml`) <!-- id: 19.1 -->
+  - [x] 19.2 Harden Android clipboard focus and rich clip reading in Kotlin (`DownloaderBridge.kt`, `ClipboardAccess.kt`) <!-- id: 19.2 -->
+  - [x] 19.3 Add URL extraction and multi-platform clipboard resolution in TypeScript (`src/utils/clipboard.ts`) <!-- id: 19.3 -->
+  - [x] 19.4 Integrate 1-tap paste & auto-resolve in `ConverterView.tsx` <!-- id: 19.4 -->
+  - [x] 19.5 Update unit tests in `src/tests/unit/clipboard.test.ts` <!-- id: 19.5 -->
+  - [x] 19.6 Run full verification (`npm run build`, `npm run test:unit`, `cargo check`) <!-- id: 19.6 -->
+  - [x] 19.7 Update `context.md`, stage, and commit changes <!-- id: 19.7 -->
