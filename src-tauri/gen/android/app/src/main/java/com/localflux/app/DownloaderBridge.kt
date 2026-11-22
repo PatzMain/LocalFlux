@@ -1059,17 +1059,26 @@ class DownloaderBridge(
         cacheDir: File,
         displayLabel: String
     ): File = coroutineScope {
-        val cleanTitle = spotifyTitle.trim()
+        var cleanTitle = spotifyTitle.trim()
         val rawArtist = spotifyArtist.trim()
         val cleanArtist = if (rawArtist.equals("spotify", ignoreCase = true)) "" else rawArtist
+        var resolvedThumb = thumbnailUrl?.takeIf { it.isNotBlank() }
+
+        // Recover title & thumbnail via Spotify oEmbed if invoked without pre-resolved metadata (e.g. batch queue)
+        if (cleanTitle.isEmpty() && spotifyUrl.contains("spotify.com", ignoreCase = true)) {
+            val oembed = fetchSpotifyOEmbed(spotifyUrl)
+            if (oembed != null) {
+                cleanTitle = oembed.first.trim()
+                if (resolvedThumb.isNullOrBlank()) resolvedThumb = oembed.second
+            }
+        }
         if (cleanTitle.isEmpty()) {
             throw IllegalArgumentException("Cannot download Spotify track: Track title is missing")
         }
 
         // Fetch cover art concurrently while downloading audio (zero latency penalty!)
         val coverDeferred = async(Dispatchers.IO) {
-            val effectiveThumb = thumbnailUrl?.takeIf { it.isNotBlank() }
-                ?: fetchSpotifyOEmbedThumbnail(spotifyUrl)
+            val effectiveThumb = resolvedThumb ?: fetchSpotifyOEmbed(spotifyUrl)?.second
             if (!effectiveThumb.isNullOrBlank()) {
                 downloadCoverImage(effectiveThumb, File(cacheDir, "cover_${jobId}.img"))
             } else null
@@ -1141,14 +1150,17 @@ class DownloaderBridge(
         }
     }
 
-    private fun fetchSpotifyOEmbedThumbnail(spotifyUrl: String): String? {
+    private fun fetchSpotifyOEmbed(spotifyUrl: String): Pair<String, String?>? {
         if (!spotifyUrl.contains("spotify.com", ignoreCase = true)) return null
         val oembedUrl = "https://open.spotify.com/oembed?url=${URLEncoder.encode(spotifyUrl, "UTF-8")}"
         return try {
             withHttpConnection(oembedUrl, connectTimeoutMs = 8000, readTimeoutMs = 8000) { conn ->
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    JSONObject(body).optString("thumbnail_url").takeIf { it.isNotBlank() }
+                    val obj = JSONObject(body)
+                    val title = obj.optString("title", "")
+                    val thumb = obj.optString("thumbnail_url").takeIf { it.isNotBlank() }
+                    title to thumb
                 } else null
             }
         } catch (_: Throwable) {
@@ -1559,12 +1571,16 @@ class DownloaderBridge(
             conn.inputStream.bufferedReader().use { it.readText() }
         }
 
-        val baseUrl = playlistUrl.substringBeforeLast('/') + "/"
+        val playlistBase = URL(playlistUrl)
         val chunkUrls = ArrayList<String>()
         for (line in text.lines()) {
             val trimmed = line.trim()
             if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                val fullUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else baseUrl + trimmed
+                val fullUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    trimmed
+                } else {
+                    URL(playlistBase, trimmed).toString()
+                }
                 chunkUrls.add(fullUrl)
             }
         }

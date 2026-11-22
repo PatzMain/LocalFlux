@@ -658,6 +658,22 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       return undefined as T;
     }
 
+    case "cancel_all_downloads": {
+      activeTimers.forEach((timers) => timers.forEach(clearTimeout));
+      activeTimers.clear();
+      const jobs = getStoredMockJobs().map((j) =>
+        j.status === "queued" || j.status === "resolving" || j.status === "downloading" || j.status === "converting"
+          ? { ...j, status: "cancelled" as const, error: "Cancelled by user" }
+          : j
+      );
+      saveStoredMockJobs(jobs);
+      return true as T;
+    }
+
+    case "read_clipboard": {
+      return "" as T;
+    }
+
     case "get_active_jobs": {
       const all = getStoredMockJobs();
       const active = all.filter((j) =>

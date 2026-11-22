@@ -57,17 +57,20 @@ android {
                 }
             } else if (!unsignedRelease) {
                 val customKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+                val envStorePass = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                val envKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                val envKeyPass = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
                 val keystoreFile = when {
                     !customKeystorePath.isNullOrEmpty() -> file(customKeystorePath)
                     file("localflux-release.jks").exists() -> file("localflux-release.jks")
                     file("../../../../.keystore/release.keystore").exists() -> file("../../../../.keystore/release.keystore")
                     else -> file("localflux-release.jks")
                 }
-                if (keystoreFile.exists()) {
+                if (keystoreFile.exists() && envStorePass != null && envKeyAlias != null && envKeyPass != null) {
                     storeFile = keystoreFile
-                    storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
-                    keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "localflux"
-                    keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "localflux"
+                    storePassword = envStorePass
+                    keyAlias = envKeyAlias
+                    keyPassword = envKeyPass
                 }
             }
             // V2 + V3 schemes support Android 7.0 (API 24) through Android 16 (API 36)
