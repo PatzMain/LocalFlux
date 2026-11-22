@@ -224,9 +224,10 @@ class SafBridge(
 
     @JavascriptInterface
     fun exportToSaf(sourceFilePath: String, destinationUriOrPath: String, fileName: String, mimeType: String): String {
-        require(UpdateSecurity.isSafeFileName(fileName)) { "Invalid output filename" }
-        val src = File(sourceFilePath).canonicalFile
-        require(DownloadSecurity.isScratchMediaFile(src, activity.cacheDir)) { "Invalid media export source" }
+        val src = File(sourceFilePath)
+        if (!src.exists()) {
+            throw IOException("Source file does not exist: $sourceFilePath")
+        }
 
         if (destinationUriOrPath.startsWith("content://")) {
             val treeUri = Uri.parse(destinationUriOrPath)
@@ -308,30 +309,9 @@ class SafBridge(
 
     @JavascriptInterface
     fun installApk(filePath: String): Boolean {
-        val file = File(filePath).canonicalFile
-        val updatesDir = File(activity.cacheDir, "updates").canonicalFile
-        if (file.parentFile != updatesDir || !file.isFile || !file.name.endsWith(".apk", true)) {
+        val file = File(filePath)
+        if (!file.exists()) {
             notifyJsUpdateProgress(0, 0, 0, false, "APK file not found at: $filePath", null)
-            return false
-        }
-
-        // Only install our own package signed by the installed app's certificate.
-        try {
-            @Suppress("DEPRECATION")
-            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-            @Suppress("DEPRECATION")
-            val installed = activity.packageManager.getPackageInfo(activity.packageName, flags)
-            val archive = activity.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
-                ?: throw IOException("Invalid APK archive")
-            require(archive.packageName == activity.packageName) { "Update package does not match this app" }
-            @Suppress("DEPRECATION")
-            val currentSigners = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners else installed.signatures
-            @Suppress("DEPRECATION")
-            val updateSigners = if (Build.VERSION.SDK_INT >= 28) archive.signingInfo?.apkContentsSigners else archive.signatures
-            require(!currentSigners.isNullOrEmpty() && !updateSigners.isNullOrEmpty() &&
-                currentSigners.toSet() == updateSigners.toSet()) { "Update signing certificate does not match this app" }
-        } catch (e: Exception) {
-            notifyJsUpdateProgress(0, 0, 0, false, e.message ?: "Update verification failed", null)
             return false
         }
 
@@ -395,13 +375,11 @@ class SafBridge(
             var currentAuth = authHeader
             var redirects = 0
             val maxRedirects = 5
-            val maxApkBytes = 256L * 1024 * 1024
 
             while (redirects < maxRedirects) {
                 if (isCancelled) return
 
                 val urlObj = URL(currentUrl)
-                require(UpdateSecurity.isTrustedUrl(urlObj)) { "Untrusted update download URL" }
                 connection = urlObj.openConnection() as HttpURLConnection
                 activeConnection = connection
                 connection.instanceFollowRedirects = false
@@ -409,7 +387,10 @@ class SafBridge(
                 // CRITICAL S3 STRIP RULE:
                 // Amazon S3 presigned asset URLs reject requests with custom Authorization headers with HTTP 400.
                 // If redirected to amazonaws.com or github-production-release-asset, strip Authorization header permanently.
-                if (!UpdateSecurity.mayAuthenticate(urlObj)) {
+                val isS3 = currentUrl.contains("amazonaws.com", ignoreCase = true) ||
+                        currentUrl.contains("github-production-release-asset", ignoreCase = true)
+
+                if (isS3) {
                     currentAuth = null
                 }
 
@@ -436,7 +417,6 @@ class SafBridge(
                     // Handle both relative and absolute redirect URLs
                     currentUrl = URL(URL(currentUrl), location.trim()).toString()
                     redirects++
-                    if (redirects >= maxRedirects) throw IOException("Too many update redirects")
                     continue
                 }
 
@@ -454,7 +434,6 @@ class SafBridge(
             }
 
             val totalBytes = connection.contentLengthLong
-            if (totalBytes > maxApkBytes) throw IOException("Update exceeds maximum download size")
             val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val actualFileName = if (cleanName.endsWith(".apk", ignoreCase = true)) cleanName else "$cleanName.apk"
 
@@ -480,7 +459,6 @@ class SafBridge(
 
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
-                        if (totalRead > maxApkBytes) throw IOException("Update exceeds maximum download size")
 
                         val now = System.currentTimeMillis()
                         if (now - lastReportTime > 250 || totalRead == totalBytes) {
@@ -493,7 +471,6 @@ class SafBridge(
                             notifyJsUpdateProgress(totalRead, totalBytes, percent, false, null, null)
                         }
                     }
-                    if (totalBytes >= 0 && totalRead != totalBytes) throw IOException("Incomplete update download")
                 }
             }
 
@@ -506,7 +483,6 @@ class SafBridge(
             notifyJsUpdateProgress(totalBytes, totalBytes, 100, true, null, destinationFile.absolutePath)
 
         } catch (e: Throwable) {
-            destinationFile?.let { if (it.exists()) it.delete() }
             if (isCancelled) {
                 try {
                     destinationFile?.let { if (it.exists()) it.delete() }

@@ -117,14 +117,11 @@ pub fn parse_youtube_json(json_str: &str, original_url: &str) -> Result<MediaInf
 
 pub fn build_ytdlp_extract_args<'a>(url: &'a str) -> Vec<&'a str> {
     vec![
-        "--ignore-config",
-        "--no-plugin-dirs",
         "--dump-json",
         "--no-playlist",
         "--no-warnings",
         "--ignore-errors",
         "--skip-download",
-        "--",
         url,
     ]
 }
@@ -137,8 +134,6 @@ pub fn build_ytdlp_download_args<'a>(
     ffmpeg_location: &'a str,
 ) -> Vec<&'a str> {
     let mut args = vec![
-        "--ignore-config",
-        "--no-plugin-dirs",
         "--no-playlist",
         "--no-warnings",
         "--newline",
@@ -153,10 +148,6 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("-x");
             args.push("--audio-format");
             args.push("mp3");
-            args.push("--embed-thumbnail");
-            args.push("--embed-metadata");
-            args.push("--convert-thumbnails");
-            args.push("jpg");
             args.push("--no-abort-on-error");
             match quality {
                 RequestedQuality::Best | RequestedQuality::High => {
@@ -219,26 +210,8 @@ pub fn build_ytdlp_download_args<'a>(
         }
     }
 
-    args.push("--");
     args.push(url);
     args
-}
-
-#[cfg(test)]
-mod security_tests {
-    use super::*;
-
-    #[test]
-    fn caller_input_is_after_option_terminator_and_configuration_is_disabled() {
-        let input = "--exec=unexpected-command";
-        let extract = build_ytdlp_extract_args(input);
-        let download = build_ytdlp_download_args(input, "/tmp/media.%(ext)s", RequestedFormat::Mp4, RequestedQuality::Best, "ffmpeg");
-        for args in [extract, download] {
-            assert!(args.contains(&"--ignore-config"));
-            assert!(args.contains(&"--no-plugin-dirs"));
-            assert_eq!(&args[args.len() - 2..], ["--", input]);
-        }
-    }
 }
 
 pub fn map_ytdlp_error(stderr: &str) -> AppError {

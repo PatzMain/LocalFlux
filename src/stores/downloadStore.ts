@@ -1,17 +1,9 @@
 import { create } from "zustand";
-import { hasDurableAndroidQueue, isAndroidDownloaderAvailable, newDownloadId, safeInvoke, safeListen } from "../utils/ipc";
+import { isAndroidDownloaderAvailable, safeInvoke, safeListen } from "../utils/ipc";
 import { DownloadJob, DownloadRequest } from "../types";
 import { useSettingsStore } from "./settingsStore";
 
 const STORAGE_KEY = "localflux_download_store";
-const PENDING_KEY = "localflux_pending_admission";
-let pendingBatch: { signature: string; requests: DownloadRequest[] } | null = null;
-let unlistenDownloads: (() => void) | undefined;
-let unlistenQueue: (() => void) | undefined;
-
-const isActive = (job: DownloadJob) => ["queued", "resolving", "downloading", "converting"].includes(job.status);
-const latest = (current: DownloadJob | undefined, incoming: DownloadJob): DownloadJob =>
-  current && (current._revision ?? -1) > (incoming._revision ?? -1) ? current : { ...current, ...incoming };
 
 interface StoredJobs {
   activeJobs: DownloadJob[];
@@ -37,7 +29,6 @@ function loadStoredJobs(): StoredJobs {
 }
 
 function persistJobs(activeJobs: DownloadJob[], history: DownloadJob[]) {
-  if (hasDurableAndroidQueue()) return;
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(
@@ -55,7 +46,6 @@ interface DownloadStore {
   loading: boolean;
   error: string | null;
   initialized: boolean;
-  needsResume: boolean;
   init: () => Promise<void>;
   fetchJobs: () => Promise<void>;
   startDownload: (request: DownloadRequest) => Promise<DownloadJob>;
@@ -63,7 +53,6 @@ interface DownloadStore {
   retryDownload: (jobId: string) => Promise<DownloadJob>;
   cancelDownload: (jobId: string) => Promise<void>;
   clearHistory: (jobId?: string) => Promise<void>;
-  resumeDownloads: () => Promise<void>;
 }
 
 const initialData = loadStoredJobs();
@@ -74,16 +63,12 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   loading: false,
   error: null,
   initialized: false,
-  needsResume: false,
 
   init: async () => {
     if (get().initialized) return;
-    set({ initialized: true });
 
     try {
-      unlistenDownloads?.();
-      unlistenQueue?.();
-      unlistenDownloads = await safeListen<Partial<DownloadJob>>("download-update", (event) => {
+      await safeListen<Partial<DownloadJob>>("download-update", (event) => {
         const updated = event.payload;
         if (!updated || !updated.id) return;
 
@@ -93,7 +78,9 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             state.activeJobs.find((j) => j.id === updated.id) ||
             state.history.find((j) => j.id === updated.id);
 
-          const mergedJob: DownloadJob = latest(existingJob, updated as DownloadJob);
+          const mergedJob: DownloadJob = existingJob
+            ? { ...existingJob, ...updated }
+            : (updated as DownloadJob);
 
           if (mergedJob.status === "completed") {
             mergedJob.progress = 100;
@@ -102,7 +89,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             }
           }
 
-          const isActiveJob =
+          const isActive =
             mergedJob.status === "queued" ||
             mergedJob.status === "resolving" ||
             mergedJob.status === "downloading" ||
@@ -110,7 +97,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
 
           // 1. Update active jobs
           let newActive: DownloadJob[];
-          if (isActiveJob) {
+          if (isActive) {
             const idx = state.activeJobs.findIndex((j) => j.id === mergedJob.id);
             if (idx >= 0) {
               newActive = [...state.activeJobs];
@@ -132,8 +119,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             newHistory = [mergedJob, ...state.history];
           }
 
-          if (hasDurableAndroidQueue()) newHistory = newHistory.filter((job) => !isActive(job));
-
           persistJobs(newActive, newHistory);
 
           return {
@@ -143,26 +128,9 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         });
       });
 
-      if (hasDurableAndroidQueue()) {
-        unlistenQueue = await safeListen<{ needs_resume: boolean; error?: string | null }>("download-queue-state", ({ payload }) => {
-          set({ needsResume: payload.needs_resume, error: payload.error ?? null });
-        });
-        const legacy = loadStoredJobs();
-        const jobs = Array.from(new Map([...legacy.history, ...legacy.activeJobs].map((job) => [job.id, job])).values());
-        await safeInvoke("migrate_downloads", { jobs });
-        localStorage.removeItem(STORAGE_KEY);
-        const pending = localStorage.getItem(PENDING_KEY);
-        if (pending) {
-          pendingBatch = JSON.parse(pending);
-          await safeInvoke("enqueue_batch", { requests: pendingBatch!.requests, start: false });
-          localStorage.removeItem(PENDING_KEY);
-          pendingBatch = null;
-        }
-      }
-
       set({ initialized: true });
     } catch (e) {
-      set({ initialized: false, error: e instanceof Error ? e.message : "Unable to restore download queue" });
+      console.warn("download-update event listener registration warning:", e);
     }
 
     // Load any fresh state from storage or backend AFTER listener registration
@@ -172,18 +140,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   fetchJobs: async () => {
     set({ loading: true });
     try {
-      if (hasDurableAndroidQueue()) {
-        const snapshot = await safeInvoke<{ jobs: DownloadJob[]; needs_resume: boolean; error?: string | null }>("get_queue_snapshot");
-        set((state) => {
-          const existing = new Map([...state.activeJobs, ...state.history].map((job) => [job.id, job]));
-          const jobs = snapshot.jobs.map((job) => latest(existing.get(job.id), job));
-          return {
-            activeJobs: jobs.filter(isActive), history: jobs.filter((job) => !isActive(job)),
-            needsResume: snapshot.needs_resume, error: snapshot.error ?? null, loading: false,
-          };
-        });
-        return;
-      }
       const [backendActive, backendAll, androidActiveIds] = await Promise.all([
         safeInvoke<DownloadJob[]>("get_active_jobs").catch(() => []),
         safeInvoke<DownloadJob[]>("get_history").catch(() => []),
@@ -252,12 +208,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   startDownload: async (request: DownloadRequest) => {
-    if (hasDurableAndroidQueue()) {
-      await get().enqueueBatch([request]);
-      const saved = [...get().activeJobs, ...get().history].find((job) => job.id === request.id);
-      if (!saved) throw new Error("Saved download was not returned by Android");
-      return saved;
-    }
     const requestWithPartial: DownloadRequest = {
       ...request,
       keep_partial:
@@ -289,37 +239,14 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   enqueueBatch: async (requests: DownloadRequest[]) => {
-    if (hasDurableAndroidQueue()) {
-      if (!requests.length) return;
-      // One small journal write protects admission itself; ongoing queue/progress lives in SQLite.
-      const signature = JSON.stringify(requests.map(({ id: _id, ...request }) => request));
-      if (!pendingBatch || pendingBatch.signature !== signature) {
-        if (pendingBatch) throw new Error("A previous batch needs recovery. Reopen Downloads before adding another batch.");
-        pendingBatch = { signature, requests: requests.map((request) => ({
-          ...request, id: request.id || newDownloadId(),
-          keep_partial: request.keep_partial ?? useSettingsStore.getState().settings.keep_partial_on_cancel ?? true,
-        })) };
-      }
-      requests.forEach((request, index) => { request.id = pendingBatch!.requests[index].id; });
-      try { localStorage.setItem(PENDING_KEY, JSON.stringify(pendingBatch)); } catch {
-        // Native admission remains atomic even if the optional WebView journal is full.
-      }
-      const jobs = await safeInvoke<DownloadJob[]>("enqueue_batch", { requests: pendingBatch.requests });
-      set((state) => {
-        const map = new Map([...state.activeJobs, ...state.history].map((job) => [job.id, job]));
-        jobs.forEach((job) => map.set(job.id, latest(map.get(job.id), job)));
-        const all = Array.from(map.values());
-        return { activeJobs: all.filter(isActive), history: all.filter((job) => !isActive(job)), error: null };
-      });
-      pendingBatch = null;
-      try { localStorage.removeItem(PENDING_KEY); } catch { /* Native queue is already committed. */ }
-      await get().fetchJobs();
-      return;
-    }
     for (const req of requests) {
+      try {
         await get().startDownload(req);
         // Throttle slightly between requests to allow smooth queue ingestion
         await new Promise((r) => setTimeout(r, 120));
+      } catch (err) {
+        console.error("[downloadStore] Failed to enqueue batch job:", err);
+      }
     }
   },
 
@@ -336,9 +263,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
       title: job.title,
       author: job.author,
       thumbnail: job.thumbnail,
-      album: job.album,
-      output_dir: job.output_dir || useSettingsStore.getState().settings.download_directory,
-      keep_partial: job.keep_partial,
       format: job.requested_format,
       quality: job.quality,
     };
@@ -346,11 +270,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   cancelDownload: async (jobId: string) => {
-    if (hasDurableAndroidQueue()) {
-      await safeInvoke("cancel_download", { jobId });
-      await get().fetchJobs();
-      return;
-    }
     await safeInvoke("cancel_download", { jobId }).catch(() => {});
     set((state) => {
       const target =
@@ -399,11 +318,6 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   },
 
   clearHistory: async (jobId?: string) => {
-    if (hasDurableAndroidQueue()) {
-      await safeInvoke("clear_history", { jobId });
-      await get().fetchJobs();
-      return;
-    }
     await safeInvoke("clear_history", { jobId }).catch(() => {});
     set((state) => {
       const newHistory = jobId ? state.history.filter((j) => j.id !== jobId) : [];
@@ -412,15 +326,5 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         history: newHistory,
       };
     });
-  },
-
-  resumeDownloads: async () => {
-    try {
-      await safeInvoke("resume_downloads", { output_dir: useSettingsStore.getState().settings.download_directory });
-      await get().fetchJobs();
-      set({ error: null });
-    } catch (error) {
-      set({ error: error instanceof Error ? error.message : "Unable to resume downloads" });
-    }
   },
 }));

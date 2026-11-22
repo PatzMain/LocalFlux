@@ -123,8 +123,8 @@ pub fn parse_latest_release(
 }
 
 #[tauri::command]
-pub fn get_app_version(app: tauri::AppHandle) -> String {
-    app.package_info().version.to_string()
+pub fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 #[tauri::command]

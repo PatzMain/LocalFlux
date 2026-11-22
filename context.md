@@ -40,18 +40,11 @@ src/
   
 ## Media Extraction & Bulletproof Fallback Engine
 - **Native Resolution Extraction**: No hardcoded `1080p` or `720p` presets. Preserves exact native dimensions and aspect ratios for portrait and vertical videos (e.g. `720x1280`, `1080x1920`, or `Original Native`). Relaxed yt-dlp format selector (`-f bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best`) without horizontal `-S res:1080` constraints.
-- **Cross-Platform Clipboard Engine**:
-  - Desktop Tauri: Native `read_clipboard` command using `arboard` (`src-tauri/src/commands/system.rs`), avoiding WebView2/WebKit browser clipboard permission blocks.
-  - Android: Native `read_clipboard` operation in `DownloaderBridge.kt` and `ClipboardAccess.kt` with activity window focus resilience and `coerceToText(context)` support for rich/intent/styled clips.
-  - Browser Dev Simulation: Graceful fallback to `navigator.clipboard.readText()`.
-  - Smart Media URL Extraction (`src/utils/clipboard.ts`): Strips surrounding text from mobile share snippets (e.g. `"Check out this song: https://..."`), normalizes Spotify URIs, and cleans trailing sentence punctuation.
-  - 1-Tap Paste & Auto-Resolve: In `ConverterView.tsx`, pasting a recognized media URL automatically triggers metadata resolution.
 - **Storage Directory Dialog**: Tauri v2 capability permissions (`dialog:allow-open`, `dialog:allow-save`) enabled in `default.json` with native folder picker (`tauri_plugin_dialog::DialogExt`) implemented in `select_download_directory` for desktop, alongside SAF directory picker for Android.
-- **Spotify Metadata, Cover Art & Unicode Tagging**:
+- **Spotify Metadata & Unicode Tagging**:
   - Waterfall prioritization parses Spotify embed HTML (`__NEXT_DATA__`, `<title>` tags `Song - song and lyrics by Artist`, `og:description`) before oEmbed.
   - Strict author filter drops `"Spotify"` provider label as artist across frontend (`parser.ts`, `index.ts`), backend Rust (`spotify.rs`), and Android (`DownloaderBridge.kt`).
-  - Android and Desktop MP3 tagging utilizes FFmpeg ID3v2.3 with full UTF-8 Unicode support (`-metadata title=... -metadata artist=...`), replacing legacy 128-byte Latin-1 ID3v1 writer to prevent `???` question mark corruption.
-  - MP3 Cover Art & Metadata Image Loading: Automatic ID3v2 APIC front cover image embedding across yt-dlp (`--embed-thumbnail`, `--embed-metadata`, `--convert-thumbnails jpg`) and Spotify streaming (automated album art fetch + FFmpeg APIC stream mapping) across Desktop Rust and Android Kotlin engines.
+  - Android MP3 tagging utilizes FFmpeg ID3v2.3 with full UTF-8 Unicode support (`-metadata title=... -metadata artist=...`), replacing legacy 128-byte Latin-1 ID3v1 writer to prevent `???` question mark corruption.
   - Filename sanitization preserves Japanese, Cyrillic, Korean, accented characters, and smart quotes across all platforms.
 - **TikTok Direct Stream Fallback (TikWM)**:
   - Extended regex supports `/t/[a-zA-Z0-9_-]+` share links alongside `vm.tiktok.com`, `vt.tiktok.com`, and `/video/<id>`.
@@ -73,10 +66,9 @@ src/
     ui/                 # Button (tactile scale, cyber-minimalist variants, >=44px touch targets), Badge (glowing border accents, tabular-nums), ProgressBar, BrandIcons (official SVGs: YouTube, Spotify, Direct)
     layout/             # Header (adaptive desktop nav pills, transparent logo mark, privacy indicator), Navigation (mobile-only floating dock, thumb-zone optimized)
   stores/
-    downloadStore.ts    # Android SQLite bridge, durable batch admission/recovery; desktop localStorage and revision-aware event merging
+    downloadStore.ts    # Zustand store with persistent localStorage queue/history sync & deep event merging
     settingsStore.ts    # Settings store for user-chosen storage without presets, /internal/{folder} and /sdcard/{folder} display formatting, native SAF synchronization, and live storage verification
   utils/
-    clipboard.ts        # Cross-platform clipboard reader and smart media URL extractor
     formatters.ts       # Duration, bytes, date formatting
     ipc.ts              # Resilient IPC abstraction (Tauri native bridge, direct Android callback bus, DOM events, and browser dev simulation)
     sanitize.ts         # Filename sanitization & traversal prevention
@@ -87,7 +79,7 @@ src-tauri/
   tauri.android.conf.json # Android platform override (devUrl: null, frontendDist: ../dist)
   icons/                # Platform icons (transparent background, electric cyan/indigo flux vortex emblem: desktop PNGs, ICO, ICNS, iOS, and Android mipmaps)
   src/
-    commands/           # Tauri commands: download (per-job output_dir, direct spotify_dl routing), media, storage (presets, verify_storage_location), system (read_clipboard, emergency_cleanup), updater
+    commands/           # Tauri commands: download (per-job output_dir, direct spotify_dl routing), media, storage (presets, verify_storage_location), system, updater
     providers/          # YouTube, Spotify, Twitter/X, TikTok, and Direct providers in Rust (spotify_dl: non-yt-dlp SpotSaver API stream tunneling & FFmpeg ID3 tagging)
     media/              # Format definitions, binary resolution (yt-dlp, ffmpeg)
     process/            # Argv runner, process group supervision (Job Object/PGID), cancellation, queue semaphore
@@ -100,14 +92,13 @@ src-tauri/
   gen/android/
     app/src/main/java/com/localflux/app/
       MainActivity.kt                 # Non-blocking async engine init (Dispatchers.IO), JNI cleanup, lifecycle hooks, SafBridge and DownloaderBridge registration, modern ActivityResultContracts.OpenDocumentTree launcher, Catalyst-Mobile WindowInsets root framing (ViewCompat.setOnApplyWindowInsetsListener) and system bar controllers (solid black status & nav bars)
-      DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, Twitter/X (Twitter_@{author}_{statusId}.ext sanitization), TikTok (vertical res sorting & FFmpeg auto-transcode fallback), SD card SAF streaming, container header validation, foreground notifications, resilient clipboard reading
-      ClipboardAccess.kt              # Native Android clipboard access with rich clip coerceToText and bounded length limits
+      DownloaderBridge.kt             # WebView JS Interface: non-yt-dlp Spotify HTTP streaming (downloadSpotifyDirect), bundled youtubedl-android for YouTube, Twitter/X (Twitter_@{author}_{statusId}.ext sanitization), TikTok (vertical res sorting & FFmpeg auto-transcode fallback), SD card SAF streaming, container header validation, foreground notifications
       DownloadService.kt              # Android Foreground Service with FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ / targetSdk 36)
       SafBridge.kt                    # Catalyst-Mobile SAF bridge: pickDirectory, getPersistedDirectoryUri, clearPersistedDirectoryUri, isPermissionValid (normalized URI matching), verifyStorageLocation, clean /internal and /sdcard path format, S3 strip rule (AndroidSaf alias), and FileProvider installer
       MediaCleanupSentinelService.kt  # onTaskRemoved sentinel service for Recent Apps kill
     app/proguard-rules.pro            # Comprehensive ProGuard/R8 rules preserving youtubedl-android, FFmpeg, JNI, and WebView JavascriptInterfaces
-    app/signing.properties           # Ignored private signing configuration; keystore remains local
-    app/build.gradle.kts              # R8/resource shrinking, dynamic versions, explicit private release signing
+    app/localflux-release.jks         # Integrated Gradle release keystore
+    app/build.gradle.kts              # isMinifyEnabled=false (rock-solid runtime stability), dynamic versionCode/versionName, integrated signingConfigs
 
 scripts/
   dev-backend.ts        # Vite Node.js dev middleware (real media resolution, yt-dlp execution, playable fixtures, SSE events)
@@ -115,7 +106,7 @@ scripts/
   bump-version.mjs      # Unified version synchronizer across package.json, Cargo.toml, tauri.conf.json, CHANGELOG.md
   publish-release.mjs   # Parallel GitHub release publisher targeting strictly current version APK and release APK (Catalyst Mobile pattern)
 
-build-apk.ps1           # Explicit SDK/JDK/NDK paths, optimized locked Cargo build, generated toolchain metadata, release checks, apksigner verification and APK size reporting
+build-apk.ps1           # Catalyst-Mobile architecture: NDK LLD linker, smart SHA-256 Rust cache stamp, parallel Gradle daemon, dist-apk pruning, apksigner verification
 
 ## Available Commands & Verification
 - `npm run dev`: Starts local Vite development server with Node dev backend for real browser testing.

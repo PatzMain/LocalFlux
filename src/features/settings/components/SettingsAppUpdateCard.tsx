@@ -146,7 +146,7 @@ export const SettingsAppUpdateCard: React.FC = () => {
         </div>
 
         <p className="text-[11px] text-slate-500 leading-relaxed">
-          Public releases work without a token. An optional token is kept only until the app closes. Use <span className="text-slate-300">Contents: Read</span> permissions.
+          Optional token for higher GitHub API rate limits. Scoped to <span className="text-slate-300 font-mono">PatzMain/LocalFlux</span> with <span className="text-slate-300">Contents: Read</span> permissions.
         </p>
 
         {isExpanded && (
@@ -210,7 +210,7 @@ export const SettingsAppUpdateCard: React.FC = () => {
                     <span>Verifying Token...</span>
                   </>
                 ) : (
-                  <span>Validate &amp; Use Token</span>
+                  <span>Validate &amp; Save Token</span>
                 )}
               </button>
             </div>

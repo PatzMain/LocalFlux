@@ -19,9 +19,9 @@ describe("Catalyst-Mobile Android Safe Area & Navigation Layout", () => {
     const cssContent = fs.readFileSync(cssPath, "utf-8");
 
     expect(cssContent).toContain(".safe-bottom");
-    expect(cssContent).toContain("padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));");
+    expect(cssContent).toContain("padding-bottom: 0px;");
     expect(cssContent).toContain(".safe-top");
-    expect(cssContent).toContain("padding-top: max(0.75rem, env(safe-area-inset-top, 0px));");
+    expect(cssContent).toContain("padding-top: 0px;");
   });
 
   it("configures black status bar and navigation bar in Android themes.xml and values-night/themes.xml", () => {

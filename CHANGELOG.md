@@ -4,44 +4,6 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.2] - 2026-11-02
-
-### Added
-- **MP3 Metadata Cover Image Loading & Embedding**:
-  - Embedded cover artwork directly into MP3 ID3v2 APIC tags across Desktop and Android.
-  - Added `--embed-thumbnail`, `--embed-metadata`, and `--convert-thumbnails jpg` to yt-dlp arguments for MP3 downloads.
-  - Implemented automated album cover art downloading and FFmpeg APIC stream mapping (`-map 0:a -map 1:v`) for direct Spotify streaming.
-  - Hardened frontend image previews with graceful `onError` fallback placeholders across Converter, SpotifyTracklist, Downloads, and History views.
-
-## [0.6.1] - 2026-11-02
-
-### Fixed
-- **Cross-Platform Native Paste**:
-  - Implemented Desktop Tauri native `read_clipboard` command using `arboard`, resolving WebView2 and WebKit browser clipboard permission blocks.
-  - Hardened Android window focus checks across Activity and WebView in `DownloaderBridge.kt` to prevent premature clipboard exceptions on app focus transitions.
-  - Added `coerceToText(context)` fallback in Android `ClipboardAccess.kt` to reliably read URLs from rich, styled, and intent-based clipboard items.
-- **Smart URL Extraction & Auto-Resolve**:
-  - Added automatic media URL extraction from shared text snippets (YouTube, Spotify, TikTok, Twitter/X share sheets) with trailing punctuation stripping.
-  - 1-tap paste workflow: clicking Paste automatically triggers metadata resolution when a supported provider URL is pasted.
-
-## [0.6.0] - 2026-10-11
-
-### Added
-- Android saves entire batches to SQLite before starting, with stable job IDs and one foreground-service worker. Interrupted submissions can be retried without duplicate jobs.
-- Saved queue/history recovery and **Resume remaining songs** after reopening. Legacy records migrate once; missing or revoked destination permissions require a valid folder before resuming.
-- Interrupted exports are checked before retrying, preserving completed files. Local bounded diagnostics record job/service failures and memory without song titles or media URLs.
-
-### Fixed
-- Android Paste uses native clipboard access, with helpful feedback for empty or inaccessible clipboards.
-- Phone, tablet, landscape and keyboard layouts adapt to available space. Playlist actions stay clear of bottom navigation, and update dialogs scroll on short screens.
-- Spotify playlists, queue and history render 50 rows per page. Android progress updates are throttled and no longer rewrite full localStorage queues.
-- HTTP streams/connections and FFmpeg processes are released reliably on completion, cancellation and service interruption. Engine initialization and folder failures preserve remaining jobs.
-- Release version synchronization now includes Cargo.lock. Release builds retain the existing signing identity and use optimized packaging.
-
-### Validation
-- Passed frontend, TypeScript, Rust and Android automated checks, including 51/100/500-song admission and recovery fixtures and ten browser screen sizes.
-- A physical-device 100-song stress run, screen-lock behavior and memory measurement remain pending; see ANDROID_VALIDATION.md.
-
 ## [0.5.0] - 2026-09-26
 
 ### Added

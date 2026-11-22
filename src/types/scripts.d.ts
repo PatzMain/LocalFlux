@@ -3,7 +3,6 @@ declare module '*/scripts/bump-version.mjs' {
   export function updatePackageJson(pkgPath: string, newVersion: string): { oldVersion: string; newVersion: string };
   export function updatePackageLockJson(lockPath: string, newVersion: string): boolean;
   export function updateCargoToml(cargoPath: string, newVersion: string): boolean;
-  export function updateCargoLock(lockPath: string, newVersion: string): boolean;
   export function updateTauriConfig(configPath: string, newVersion: string): boolean;
   export function updateTauriProperties(propPath: string, newVersion: string): boolean;
   export function updateChangelog(changelogPath: string, newVersion: string): boolean;
@@ -25,7 +24,6 @@ declare module '*/scripts/publish-release.mjs' {
 
   export function getGitCommitSha(cwd?: string): string;
   export function getRemoteRepoInfo(cwd?: string): { owner: string; repo: string };
-  export function parseGitHubRemote(remoteUrl: string): { owner: string; repo: string };
   export function getGitHubToken(cwd?: string): string | null;
   export function computeAssetChecksums(
     distDir: string,
@@ -52,9 +50,4 @@ declare module '*/scripts/publish-release.mjs' {
     isParallel?: boolean
   ): Promise<any>;
   export async function publishRelease(options?: any): Promise<any>;
-}
-
-declare module '*/scripts/setup-binaries.mjs' {
-  export function readBinaryChecksum(content: string, fileName: string): string;
-  export function downloadFile(url: string, destPath: string, expectedSha256: string): Promise<void>;
 }

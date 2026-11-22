@@ -30,18 +30,8 @@ binaries/*.so
 
 # Local environment
 .env
-.env.*
-**/.env
-**/.env.*
-*.pem
-*.key
-*.p12
-*.pfx
-**/signing.properties
-build.local.json
-**/local.properties
-.cargo/config.local.toml
-src-tauri/.cargo/config.local.toml
+.env.local
+.env.*.local
 *.log
 
 # IDE and OS

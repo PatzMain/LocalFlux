@@ -5,14 +5,13 @@ pub mod media;
 pub mod process;
 pub mod providers;
 pub mod storage;
-pub mod security;
 
 use commands::*;
 use lifecycle::LifecycleManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let _ = env_logger::Builder::new().filter_level(log::LevelFilter::Warn).try_init();
+    let _ = env_logger::try_init();
 
     // Set scratch directory for process manager and cleanup hooks
     let temp_scratch = std::env::temp_dir().join("localflux_scratch");
@@ -27,9 +26,8 @@ pub fn run() {
     }));
 
     tauri::Builder::default()
-        .plugin(tauri::plugin::Builder::<_, ()>::new("local-navigation")
-            .on_navigation(|_, url| security::is_local_navigation(url, cfg!(debug_assertions)))
-            .build())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             resolve_media,
@@ -44,7 +42,6 @@ pub fn run() {
             get_directory_presets,
             verify_storage_location,
             emergency_cleanup,
-            read_clipboard,
             get_system_info,
             get_app_version,
             parse_update_info,

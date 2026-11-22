@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -14,7 +14,6 @@ import { Button } from "../../components/ui/Button";
 import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, TwitchIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { useDownloadStore } from "../../stores/downloadStore";
 import { formatBytes } from "../../utils/formatters";
-import { Pagination, pageSlice } from "../../components/ui/Pagination";
 
 export interface DownloadsViewProps {
   onNavigateConverter?: () => void;
@@ -23,8 +22,7 @@ export interface DownloadsViewProps {
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
   onNavigateConverter,
 }) => {
-  const { activeJobs, cancelDownload, fetchJobs, needsResume, resumeDownloads, error } = useDownloadStore();
-  const [page, setPage] = useState(0);
+  const { activeJobs, cancelDownload, fetchJobs } = useDownloadStore();
 
   useEffect(() => {
     fetchJobs();
@@ -81,14 +79,6 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         )}
       </div>
 
-      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-      {needsResume && activeJobs.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4">
-          <p className="text-sm text-slate-200">Your remaining songs are saved and ready to resume.</p>
-          <Button size="sm" onClick={resumeDownloads}>Resume remaining songs</Button>
-        </div>
-      )}
-      <Pagination count={activeJobs.length} page={page} onChange={setPage} />
       {activeJobs.length === 0 ? (
         <div className="bg-slate-900/40 border border-white/[0.08] rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4 backdrop-blur-xl">
           <div className="size-14 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-500 shadow-inner">
@@ -116,7 +106,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {pageSlice(activeJobs, page).map((job) => (
+          {activeJobs.map((job) => (
             <div
               key={job.id}
               className="bg-slate-900/80 border border-white/10 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl backdrop-blur-xl relative overflow-hidden flex flex-col justify-between"
@@ -126,13 +116,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   {job.thumbnail ? (
                     <img
-                      loading="lazy"
                       src={job.thumbnail}
                       alt={job.title}
                       className="size-14 object-cover rounded-2xl border border-white/10 shrink-0 bg-slate-950"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLElement).style.display = 'none';
-                      }}
                     />
                   ) : (
                     <div className="size-14 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">

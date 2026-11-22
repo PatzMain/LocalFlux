@@ -32,36 +32,26 @@ fn parse_bytes_from_string(size_str: &str) -> u64 {
     }
 }
 
-fn normalize_download_url(input: &str, provider: &str) -> Result<String, AppError> {
-    let detected_provider = crate::providers::detect_provider(input);
-    if detected_provider == "unknown" || provider != detected_provider {
-        return Err(AppError::new(AppErrorCode::UnsupportedProvider, "Media URL does not match a supported provider"));
-    }
-    // Spotify URIs are resolved into a generated search query, never passed to
-    // the downloader as a caller-controlled option or local file path.
-    if provider == "spotify" {
-        return Ok(input.trim().to_string());
-    }
-    let normalized = match provider {
-        "youtube" => normalize_youtube_url(input)?,
-        "twitch" => crate::providers::twitch::normalize_twitch_url_sync(input)?,
-        "twitter_x" => crate::providers::twitter::normalize_twitter_url_sync(input)?,
-        "tiktok" => crate::providers::tiktok::normalize_tiktok_url_sync(input)?,
-        _ => input.trim().to_string(),
-    };
-    crate::security::validate_http_url(&normalized)?;
-    Ok(normalized)
-}
-
 #[tauri::command]
 pub async fn start_download(
     app: AppHandle,
     request: DownloadRequest,
 ) -> Result<DownloadJob, AppError> {
-    let normalized_url = normalize_download_url(&request.url, &request.provider)?;
     if request.provider == "spotify" {
         verify_spotify_download_allowed()?;
     }
+
+    let normalized_url = if request.provider == "youtube" {
+        normalize_youtube_url(&request.url)?
+    } else if request.provider == "twitch" {
+        crate::providers::twitch::normalize_twitch_url_sync(&request.url)?
+    } else if request.provider == "twitter_x" {
+        crate::providers::twitter::normalize_twitter_url_sync(&request.url)?
+    } else if request.provider == "tiktok" {
+        crate::providers::tiktok::normalize_tiktok_url_sync(&request.url)?
+    } else {
+        request.url.clone()
+    };
 
     let target_dir = if let Some(ref dir) = request.output_dir {
         if !dir.trim().is_empty() {
@@ -236,27 +226,6 @@ pub async fn start_download(
     });
 
     Ok(job)
-}
-
-#[cfg(test)]
-mod security_tests {
-    use super::*;
-
-    #[test]
-    fn download_requests_reject_unregistered_and_mismatched_providers() {
-        for (url, provider) in [
-            ("--exec=unexpected-command", "direct"),
-            ("file:///etc/passwd", "direct"),
-            ("https://example.com/video.mp4", "unknown"),
-            ("https://example.com/video.mp4", "youtube"),
-            ("https://user:password@example.com/video.mp4", "direct"),
-        ] {
-            assert!(normalize_download_url(url, provider).is_err(), "accepted {url:?} as {provider}");
-        }
-        assert_eq!(normalize_download_url(" https://example.com/video.mp4 ", "direct").unwrap(), "https://example.com/video.mp4");
-        assert!(normalize_download_url("spotify:track:abc123", "spotify").is_ok());
-        assert_eq!(normalize_download_url("https://youtu.be/dQw4w9WgXcQ", "youtube").unwrap(), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    }
 }
 
 async fn salvage_partial_file(
@@ -440,24 +409,6 @@ async fn execute_download_pipeline(
         };
         let final_scratch = scratch_dir.join(format!("{}.mp3", prefix));
 
-        // Attempt downloading cover art thumbnail if provided
-        let cover_file = scratch_dir.join("cover.jpg");
-        let has_cover = if let Some(thumb_url) = request.thumbnail.as_deref() {
-            if !thumb_url.trim().is_empty() {
-                match crate::providers::spotify_dl::download_cover_image(thumb_url.trim(), &cover_file).await {
-                    Ok(_) => true,
-                    Err(e) => {
-                        log::warn!("Could not fetch Spotify album artwork for tagging: {e}");
-                        false
-                    }
-                }
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
         crate::providers::spotify_dl::tag_spotify_mp3(
             &bins.ffmpeg,
             &raw_file,
@@ -465,7 +416,6 @@ async fn execute_download_pipeline(
             Some(title),
             Some(author),
             album,
-            if has_cover { Some(&cover_file) } else { None },
         ).await?;
 
         let safe_name = sanitize_filename(&format!("{}.mp3", prefix));

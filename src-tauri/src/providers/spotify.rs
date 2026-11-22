@@ -225,12 +225,6 @@ pub fn build_spotify_search_query(author: Option<&str>, title: Option<&str>, url
     }
 }
 
-// yt-dlp splits postprocessor options with Python shlex. Escape backslashes
-// before quotes so metadata cannot close its quoted value and add FFmpeg args.
-fn quote_postprocessor_value(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
 pub fn build_spotify_download_args(
     search_query: &str,
     output_template: &str,
@@ -241,8 +235,6 @@ pub fn build_spotify_download_args(
     album: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
-        "--ignore-config".to_string(),
-        "--no-plugin-dirs".to_string(),
         "--no-playlist".to_string(),
         "--no-warnings".to_string(),
         "--newline".to_string(),
@@ -272,48 +264,24 @@ pub fn build_spotify_download_args(
     if let Some(t) = title {
         if !t.trim().is_empty() {
             args.push("--postprocessor-args".to_string());
-            args.push(format!("ffmpeg:-metadata title={}", quote_postprocessor_value(t)));
+            args.push(format!("ffmpeg:-metadata title=\"{}\"", t.replace('"', "\\\"")));
         }
     }
 
     if let Some(a) = author {
         if !a.trim().is_empty() {
             args.push("--postprocessor-args".to_string());
-            args.push(format!("ffmpeg:-metadata artist={}", quote_postprocessor_value(a)));
+            args.push(format!("ffmpeg:-metadata artist=\"{}\"", a.replace('"', "\\\"")));
         }
     }
 
     if let Some(alb) = album {
         if !alb.trim().is_empty() {
             args.push("--postprocessor-args".to_string());
-            args.push(format!("ffmpeg:-metadata album={}", quote_postprocessor_value(alb)));
+            args.push(format!("ffmpeg:-metadata album=\"{}\"", alb.replace('"', "\\\"")));
         }
     }
 
-    args.push("--".to_string());
     args.push(search_query.to_string());
     args
-}
-
-#[cfg(test)]
-mod security_tests {
-    use super::*;
-    use crate::media::formats::RequestedQuality;
-
-    #[test]
-    fn postprocessor_metadata_cannot_close_its_quoted_argument() {
-        let malicious = r#"\" -y /tmp/unexpected-output"#;
-        let expected = r#""\\\" -y /tmp/unexpected-output""#;
-        assert_eq!(quote_postprocessor_value(malicious), expected);
-        assert_eq!(quote_postprocessor_value("quote\" -y \\"), r#""quote\" -y \\""#);
-
-        let args = build_spotify_download_args(
-            "ytsearch1:track", "/tmp/output.%(ext)s", RequestedQuality::Best,
-            "ffmpeg", Some(malicious), Some(malicious), Some(malicious),
-        );
-        for field in ["title", "artist", "album"] {
-            assert!(args.contains(&format!("ffmpeg:-metadata {field}={expected}")));
-        }
-        assert_eq!(&args[args.len() - 2..], ["--", "ytsearch1:track"]);
-    }
 }

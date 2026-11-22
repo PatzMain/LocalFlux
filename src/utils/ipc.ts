@@ -96,54 +96,9 @@ export function isAndroidDownloaderAvailable(): boolean {
   return Boolean((window as any).DownloaderBridge);
 }
 
-export function hasDurableAndroidQueue(): boolean {
-  return typeof window !== "undefined" && typeof (window as any).DownloaderBridge?.request === "function";
-}
-
-const androidRequests = new Map<string, {
-  resolve: (value: any) => void;
-  reject: (reason: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}>();
-
-export function newDownloadId(): string {
-  return `job-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
-}
-
-/** Resolves only after Android has committed the operation to durable storage. */
-export function androidQueueRequest<T>(operation: string, args: Record<string, unknown> = {}): Promise<T> {
-  setupAndroidBridgeHook();
-  const id = newDownloadId();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      androidRequests.delete(id);
-      reject(new Error("Android queue did not respond. Reopen Downloads to check the saved batch before retrying."));
-    }, 30_000);
-    androidRequests.set(id, { resolve, reject, timer });
-    try {
-      (window as any).DownloaderBridge.request(id, operation, JSON.stringify(args));
-    } catch (error) {
-      clearTimeout(timer);
-      androidRequests.delete(id);
-      reject(error instanceof Error ? error : new Error("Unable to contact Android download queue"));
-    }
-  });
-}
-
 // Global hook to dispatch Android native progress updates into LocalFlux event bus
 export function setupAndroidBridgeHook() {
   if (typeof window !== "undefined") {
-    (window as any).__onAndroidQueueReply = (reply: { id: string; result?: unknown; error?: string }) => {
-      const pending = androidRequests.get(reply.id);
-      if (!pending) return;
-      androidRequests.delete(reply.id);
-      clearTimeout(pending.timer);
-      if (reply.error) pending.reject(new Error(reply.error));
-      else pending.resolve(reply.result);
-    };
-    (window as any).__onAndroidQueueState = (payload: { needs_resume: boolean }) => {
-      emitMockEvent("download-queue-state", payload);
-    };
     (window as any).__onAndroidDownloadUpdate = (payload: any) => {
       // 1. Direct synchronous callback dispatch to registered listeners
       androidDownloadListeners.forEach((listener) => {
@@ -228,19 +183,6 @@ export async function updateAndroidEngine(): Promise<{ success: boolean; version
  * browser mock when running under `npm run dev` outside Tauri webviews.
  */
 export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (hasDurableAndroidQueue()) {
-    if (cmd === "start_download") {
-      const request = args?.request as DownloadRequest;
-      const jobs = await androidQueueRequest<DownloadJob[]>("enqueue_batch", {
-        requests: [{ ...request, id: request.id || newDownloadId() }],
-      });
-      return jobs[0] as T;
-    }
-    if (["enqueue_batch", "get_queue_snapshot", "migrate_downloads", "resume_downloads",
-      "get_active_jobs", "get_history", "clear_history", "cancel_download", "get_download_diagnostics", "emergency_cleanup"].includes(cmd)) {
-      return androidQueueRequest<T>(cmd, args);
-    }
-  }
   // 1. Android Native Downloader Bridge for bundled yt-dlp & FFmpeg
   if (isAndroidDownloaderAvailable()) {
     const bridge = (window as any).DownloaderBridge;
@@ -254,7 +196,6 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           title: req.title,
           author: req.author,
           album: req.album,
-          thumbnail: req.thumbnail,
           keep_partial: req.keep_partial ?? true,
         });
         const resStr = bridge.startDownloadWithMeta

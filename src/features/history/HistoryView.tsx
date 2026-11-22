@@ -13,13 +13,10 @@ import { Button } from "../../components/ui/Button";
 import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, TwitchIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
 import { formatDate } from "../../utils/formatters";
 import { useDownloadStore } from "../../stores/downloadStore";
-import { Pagination, pageSlice } from "../../components/ui/Pagination";
 
 export const HistoryView: React.FC = () => {
   const { history, clearHistory, retryDownload, fetchJobs } = useDownloadStore();
   const [filterType, setFilterType] = useState<"all" | "audio" | "video">("all");
-  const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [filterType]);
 
   useEffect(() => {
     fetchJobs();
@@ -134,7 +131,7 @@ export const HistoryView: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {pageSlice(filtered, page).map((job) => (
+          {filtered.map((job) => (
             <div
               key={job.id}
               className="bg-slate-900/80 border border-white/10 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-xl backdrop-blur-xl flex flex-col justify-between"
@@ -143,13 +140,9 @@ export const HistoryView: React.FC = () => {
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   {job.thumbnail ? (
                     <img
-                      loading="lazy"
                       src={job.thumbnail}
                       alt={job.title}
                       className="size-14 object-cover rounded-2xl border border-white/10 shrink-0 bg-slate-950"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLElement).style.display = 'none';
-                      }}
                     />
                   ) : (
                     <div className="size-14 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
@@ -242,7 +235,6 @@ export const HistoryView: React.FC = () => {
           ))}
         </div>
       )}
-      <Pagination count={filtered.length} page={page} onChange={setPage} />
     </div>
   );
 };

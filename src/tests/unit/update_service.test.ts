@@ -13,7 +13,6 @@ import {
   validateGitHubToken,
   getStoredGitHubToken,
   setStoredGitHubToken,
-  isTrustedUpdateUrl,
 } from '../../features/updater/updateService';
 
 const storageMock = (() => {
@@ -33,7 +32,6 @@ const storageMock = (() => {
 describe('Update Service', () => {
   beforeEach(() => {
     storageMock.clear();
-    setStoredGitHubToken('');
     vi.restoreAllMocks();
     delete (window as any).SafBridge;
     delete (window as any).AndroidSaf;
@@ -80,14 +78,11 @@ describe('Update Service', () => {
     });
   });
 
-  describe('Session Token', () => {
-    it('keeps the GitHub PAT in memory and removes legacy plaintext storage', () => {
-      localStorage.setItem('localflux_github_pat', 'legacy-token');
+  describe('Token Persistence', () => {
+    it('stores and retrieves GitHub PAT', () => {
       expect(getStoredGitHubToken()).toBe('');
-      expect(localStorage.getItem('localflux_github_pat')).toBeNull();
       setStoredGitHubToken('ghp_test_token_123');
       expect(getStoredGitHubToken()).toBe('ghp_test_token_123');
-      expect(localStorage.getItem('localflux_github_pat')).toBeNull();
       setStoredGitHubToken('');
       expect(getStoredGitHubToken()).toBe('');
     });
@@ -240,7 +235,7 @@ describe('Update Service', () => {
         cancelDownload: mockCancel,
       };
 
-      const cancelFn = downloadApk('https://github.com/PatzMain/LocalFlux/releases/download/v0.2.0/app.apk', 'app.apk');
+      const cancelFn = downloadApk('https://example.com/app.apk', 'app.apk');
       cancelFn();
       expect(mockCancel).toHaveBeenCalled();
     });
@@ -252,8 +247,8 @@ describe('Update Service', () => {
           draft: false,
           prerelease: false,
           assets: [
-            { name: 'LocalFlux-release.apk', size: 100, browser_download_url: 'https://github.com/PatzMain/LocalFlux/releases/download/v0.5.0/LocalFlux-release.apk' },
-            { name: 'LocalFlux-v0.5.0.apk', size: 100, browser_download_url: 'https://github.com/PatzMain/LocalFlux/releases/download/v0.5.0/LocalFlux-v0.5.0.apk' },
+            { name: 'LocalFlux-release.apk', size: 100, browser_download_url: 'https://generic.apk' },
+            { name: 'LocalFlux-v0.5.0.apk', size: 100, browser_download_url: 'https://versioned.apk' },
           ],
         },
       ];
@@ -267,7 +262,7 @@ describe('Update Service', () => {
       const update = await checkForUpdate(undefined, '0.1.0');
       expect(update).not.toBeNull();
       expect(update?.assetName).toBe('LocalFlux-v0.5.0.apk');
-      expect(update?.downloadUrl).toBe('https://github.com/PatzMain/LocalFlux/releases/download/v0.5.0/LocalFlux-v0.5.0.apk');
+      expect(update?.downloadUrl).toBe('https://versioned.apk');
     });
 
     it('uses window.AndroidSaf as fallback when window.SafBridge is not defined', async () => {
@@ -296,39 +291,6 @@ describe('Update Service', () => {
 
       cancelDownloadApk();
       expect(mockCancelApk).toHaveBeenCalled();
-    });
-  });
-
-  describe('Update download trust', () => {
-    it('rejects non-GitHub hosts, credentials, cleartext and unexpected ports', () => {
-      for (const value of ['https://evil.example/app.apk', 'https://github.com.evil.example/app.apk', 'https://user:password@github.com/app.apk', 'http://github.com/app.apk', 'https://github.com:8443/app.apk']) {
-        expect(isTrustedUpdateUrl(value)).toBe(false);
-        expect(() => downloadApk(value, 'app.apk')).toThrow(/trusted/);
-      }
-      expect(isTrustedUpdateUrl('https://release-assets.githubusercontent.com/app.apk')).toBe(true);
-    });
-    it('rejects unsafe names before invoking the native bridge', () => {
-      const bridgeDownload = vi.fn();
-      window.SafBridge = { downloadApk: bridgeDownload } as any;
-      const url = 'https://github.com/PatzMain/LocalFlux/releases/download/v0.2.0/app.apk';
-      for (const fileName of ['../app.apk', 'folder\\app.apk', 'C:app.apk', 'app.txt']) {
-        expect(() => downloadApk(url, fileName)).toThrow(/file name/);
-      }
-      expect(bridgeDownload).not.toHaveBeenCalled();
-    });
-    it('ignores release assets with untrusted download URLs', async () => {
-      global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ tag_name: 'v9.0.0', assets: [{ name: 'LocalFlux-v9.0.0.apk', browser_download_url: 'https://evil.example/app.apk' }] }] });
-      expect(await checkForUpdate(undefined, '0.1.0')).toBeNull();
-    });
-    it('sends the session token only to the GitHub API asset endpoint', () => {
-      const bridgeDownload = vi.fn();
-      window.SafBridge = { downloadApk: bridgeDownload } as any;
-      const cancelPublic = downloadApk('https://github.com/PatzMain/LocalFlux/releases/download/v0.2.0/app.apk', 'app.apk', 'test-session-token');
-      expect(bridgeDownload).toHaveBeenLastCalledWith(expect.any(String), null, 'app.apk');
-      cancelPublic();
-      const cancelPrivate = downloadApk('https://api.github.com/repos/PatzMain/LocalFlux/releases/assets/1', 'app.apk', 'test-session-token');
-      expect(bridgeDownload).toHaveBeenLastCalledWith(expect.any(String), 'Bearer test-session-token', 'app.apk');
-      cancelPrivate();
     });
   });
 

@@ -5,7 +5,7 @@ LocalFlux is a 100% purely local, mobile-first Android and desktop media convert
 ## User Review Required
 
 > [!IMPORTANT]
-> - Android tools: configure local SDK, NDK, and JDK paths in the ignored `build.local.json` file.
+> - Android environment: Android SDK is at `C:\Users\Patz\AppData\Local\Android\Sdk`, OpenJDK 17 at `C:\Program Files\Microsoft\jdk-17.0.20.8-hotspot`.
 > - All media processing is local via Rust process manager invoking device-appropriate yt-dlp & FFmpeg binaries with process-group supervision and native Android lifecycle hooks.
 > - Final files saved via Android Storage Access Framework (SAF) or local filesystem with atomic moves and duplicate resolution.
 
@@ -155,3 +155,4 @@ LocalFlux/
    - Native Download Cancellation: Added `@JavascriptInterface fun cancelDownload()` in `SafBridge.kt` and `cancelDownloadApk` in `updateService.ts` to abort background HTTP streams and delete partial `.apk` files on cancel.
    - Automatic Permission Refresh: Added `focus` and `visibilitychange` listeners to `useUpdateStore.ts` so `canInstall` refreshes instantly when users return from system settings.
    - Version-Tagged APK Preference: Prioritized versioned APK names over generic release APKs in both Rust and TypeScript release parsers.
+

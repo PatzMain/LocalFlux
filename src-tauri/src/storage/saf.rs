@@ -25,8 +25,13 @@ pub fn get_default_download_directory() -> PathBuf {
 
 #[cfg(not(target_os = "android"))]
 fn dirs_next() -> Option<PathBuf> {
-    // Tauri uses the platform's directory resolver (Known Folders on Windows).
-    dirs::download_dir()
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        let dl = Path::new(&home).join("Downloads");
+        if dl.exists() {
+            return Some(dl);
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -177,3 +182,4 @@ pub fn check_available_space(path: &Path, min_bytes: u64) -> Result<(), AppError
 
     Ok(())
 }
+

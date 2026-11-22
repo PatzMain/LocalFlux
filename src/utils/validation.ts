@@ -16,7 +16,6 @@ export function isValidUrl(input: string): boolean {
     const parsed = new URL(testUrl);
     return (
       (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      !parsed.username && !parsed.password &&
       (parsed.hostname.includes(".") || parsed.hostname === "localhost") &&
       !parsed.hostname.startsWith(".") &&
       !parsed.hostname.endsWith(".")

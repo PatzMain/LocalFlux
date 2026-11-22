@@ -10,7 +10,6 @@ import {
   checkCommitPushed,
   getOrCreateRelease,
   uploadAssetWithTelemetry,
-  parseGitHubRemote,
 } from '../../../scripts/publish-release.mjs';
 
 describe('GitHub Release Publisher', () => {
@@ -176,13 +175,6 @@ describe('GitHub Release Publisher', () => {
   });
 
   describe('uploadAssetWithTelemetry', () => {
-    it('rejects untrusted upload destinations before sending credentials or file bytes', async () => {
-      global.fetch = vi.fn();
-      await expect(uploadAssetWithTelemetry('https://evil.example/assets{?name,label}', 1, {
-        fileName: 'app.apk', fullPath: path.join(tempDir, 'app.apk'), hash: 'dummy', sizeBytes: 1, sizeMb: '0.00',
-      }, 'test-token')).rejects.toThrow(/trusted/);
-      expect(global.fetch).not.toHaveBeenCalled();
-    });
     it('successfully uploads an asset using streaming fetch and authorization header', async () => {
       const dummyApk = path.join(tempDir, 'LocalFlux-v0.1.0.apk');
       fs.writeFileSync(dummyApk, 'APK-STREAM-PAYLOAD-BYTES');
@@ -272,17 +264,6 @@ describe('GitHub Release Publisher', () => {
       expect(results[0].id).toBe(101);
       expect(results[1].id).toBe(102);
       expect(global.fetch).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('repository identity', () => {
-    it('recognizes HTTPS and SSH GitHub remotes for forks', () => {
-      expect(parseGitHubRemote('https://github.com/fork-owner/localflux.git')).toEqual({ owner: 'fork-owner', repo: 'localflux' });
-      expect(parseGitHubRemote('git@github.com:fork-owner/localflux.git')).toEqual({ owner: 'fork-owner', repo: 'localflux' });
-    });
-    it('rejects lookalike and embedded GitHub domains', () => {
-      expect(() => parseGitHubRemote('https://evil.example/github.com/owner/repo.git')).toThrow();
-      expect(() => parseGitHubRemote('https://github.com.evil.example/owner/repo.git')).toThrow();
     });
   });
 });

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Readable, Transform } from 'node:stream';
 
@@ -11,28 +11,41 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 export function getGitCommitSha(cwd = ROOT_DIR) {
   try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    return execSync('git rev-parse HEAD', { cwd, encoding: 'utf8' }).trim();
   } catch (e) {
     throw new Error(`Failed to get current git commit: ${e.message}`);
   }
 }
 
 export function getRemoteRepoInfo(cwd = ROOT_DIR) {
-  const remoteUrl = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' }).trim();
-  return parseGitHubRemote(remoteUrl);
-}
-
-export function parseGitHubRemote(remoteUrl) {
-  const match = remoteUrl.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-zA-Z0-9-]+)\/([a-zA-Z0-9._-]+?)(?:\.git)?\/?$/i);
-  if (!match) throw new Error('The origin remote must be a GitHub repository URL');
-  return { owner: match[1], repo: match[2] };
+  try {
+    const remoteUrl = execSync('git remote get-url origin', { cwd, encoding: 'utf8' }).trim();
+    // Parse github URL formats:
+    // https://github.com/owner/repo.git
+    // git@github.com:owner/repo.git
+    const match = remoteUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?/i);
+    if (!match) {
+      throw new Error(`Could not parse GitHub owner/repo from remote URL: ${remoteUrl}`);
+    }
+    return { owner: match[1], repo: match[2] };
+  } catch (e) {
+    return { owner: 'PatzMain', repo: 'LocalFlux' };
+  }
 }
 
 export function getGitHubToken(cwd = ROOT_DIR) {
-  // Resolve credentials through the OS credential manager, never a .env file.
+  // 1. Check environment variables
+  if (process.env.GITHUB_TOKEN && process.env.GITHUB_TOKEN.trim()) {
+    return process.env.GITHUB_TOKEN.trim();
+  }
+  if (process.env.GH_TOKEN && process.env.GH_TOKEN.trim()) {
+    return process.env.GH_TOKEN.trim();
+  }
+
+  // 2. Query OS Git Credential Manager via git credential fill
   try {
     const input = 'protocol=https\nhost=github.com\n\n';
-    const output = execFileSync('git', ['credential', 'fill'], {
+    const output = execSync('git credential fill', {
       input,
       cwd,
       encoding: 'utf8',
@@ -221,11 +234,7 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
   const totalMb = asset.sizeMb;
 
   // GitHub uploads URL template format: https://uploads.github.com/repos/owner/repo/releases/id/assets{?name,label}
-  const uploadUrl = new URL(uploadUrlTemplate.replace(/\{\?name,label\}/, ''));
-  if (uploadUrl.origin !== 'https://uploads.github.com' || uploadUrl.username || uploadUrl.password) {
-    throw new Error('Release uploads must use the trusted GitHub uploads endpoint');
-  }
-  uploadUrl.searchParams.set('name', fileName);
+  const uploadUrl = uploadUrlTemplate.replace(/\{\?name,label\}/, '') + `?name=${encodeURIComponent(fileName)}`;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
@@ -267,7 +276,7 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
 
       const bodyStream = fileStream.pipe(progressTracker);
 
-      const res = await fetch(uploadUrl.href, {
+      const res = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
           'User-Agent': 'LocalFlux-Release-Publisher',
@@ -277,8 +286,7 @@ export async function uploadAssetWithTelemetry(uploadUrlTemplate, releaseId, ass
         },
         body: bodyStream,
         // @ts-ignore Node 18+ half duplex stream support
-        duplex: 'half',
-        redirect: 'error'
+        duplex: 'half'
       });
 
       if (!isParallel) {
@@ -332,7 +340,7 @@ export async function publishRelease(options = {}) {
   if (!token) {
     throw new Error(
       `No GitHub token could be resolved. Please authenticate using Git Credential Manager ` +
-      `before publishing.`
+      `or export GITHUB_TOKEN / GH_TOKEN.`
     );
   }
   console.log(`[Publisher] Authenticated with GitHub via Git Credential Manager / Token.`);

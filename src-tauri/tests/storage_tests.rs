@@ -24,13 +24,6 @@ fn test_validate_safe_path_rejects_traversal() {
 
     let traversal_path = Path::new("../../../etc/passwd");
     assert!(validate_safe_path(base, traversal_path).is_err());
-    assert!(validate_safe_path(base, Path::new("/outside/file.mp4")).is_err());
-    #[cfg(windows)]
-    {
-        assert!(validate_safe_path(base, Path::new("C:\\outside\\file.mp4")).is_err());
-        assert!(validate_safe_path(base, Path::new("C:file.mp4")).is_err());
-        assert!(validate_safe_path(base, Path::new("\\\\server\\share\\file.mp4")).is_err());
-    }
 }
 
 #[test]

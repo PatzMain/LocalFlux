@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import {
   AlertCircle,
   Check,
@@ -24,7 +24,6 @@ import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } 
 import { useDownloadStore } from "../../stores/downloadStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { SpotifyTracklist } from "./SpotifyTracklist";
-import { readClipboardText } from "../../utils/clipboard";
 
 export interface ConverterViewProps {
   onDownloadStarted: () => void;
@@ -52,8 +51,6 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   const [format, setFormat] = useState<MediaFormatType>("mp4");
   const [quality, setQuality] = useState<MediaQuality>("best");
   const [downloading, setDownloading] = useState(false);
-  const [pasting, setPasting] = useState(false);
-  const urlInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchSettings();
@@ -88,19 +85,18 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     }
   }, [url]);
 
-  const handleResolve = async (targetUrl?: string | React.MouseEvent) => {
-    const resolvedUrl = (typeof targetUrl === "string" ? targetUrl : url).trim();
-    if (!resolvedUrl) return;
+  const handleResolve = async () => {
+    if (!url.trim()) return;
     setResolving(true);
     setError(null);
     setMediaInfo(null);
 
     try {
-      const provider = registry.findProviderForUrl(resolvedUrl);
+      const provider = registry.findProviderForUrl(url.trim());
       if (!provider) {
         throw new Error("No provider registered for this URL");
       }
-      const info = await provider.resolve(resolvedUrl);
+      const info = await provider.resolve(url.trim());
       setMediaInfo(info);
     } catch (e: any) {
       console.error(e);
@@ -230,21 +226,13 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   };
 
   const handlePaste = async () => {
-    setPasting(true);
-    setError(null);
     try {
-      const pasted = await readClipboardText();
-      setUrl(pasted);
-      setMediaInfo(null);
-      const provider = registry.findProviderForUrl(pasted);
-      if (provider) {
-        handleResolve(pasted);
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setUrl(text.trim());
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to read clipboard");
-      urlInput.current?.focus();
-    } finally {
-      setPasting(false);
+      console.warn("Clipboard access denied:", e);
     }
   };
 
@@ -263,8 +251,8 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     <div className="space-y-6 pb-28 md:pb-12 pt-2 animate-fadeIn">
       {/* Hero Media URL Input Box */}
       <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="media-url" className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <span>Media Source Link</span>
           </label>
           {detectedProvider && (
@@ -278,8 +266,6 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
         {/* Input Bar with Paste CTA */}
         <div className="relative flex items-center">
           <input
-            id="media-url"
-            ref={urlInput}
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -306,11 +292,10 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               <button
                 type="button"
                 onClick={handlePaste}
-                disabled={pasting}
-                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition active:scale-95 border border-white/10 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition active:scale-95 border border-white/10"
               >
-                {pasting ? <Loader2 className="size-3.5 animate-spin" /> : <Clipboard className="size-3.5" />}
-                <span>{pasting ? "Pasting…" : "Paste"}</span>
+                <Clipboard className="size-3.5" />
+                <span>Paste</span>
               </button>
             )}
           </div>
@@ -339,7 +324,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
 
         {/* Error Banner */}
         {error && (
-          <div role="alert" className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 text-rose-300 text-sm animate-fadeIn">
+          <div className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 text-rose-300 text-sm animate-fadeIn">
             <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-400" />
             <p className="flex-1 leading-snug">{error}</p>
           </div>
@@ -364,19 +349,12 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
                   src={mediaInfo.thumbnail}
                   alt={mediaInfo.title}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover bg-slate-950 border border-white/10 shrink-0 shadow-md"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLElement).style.display = 'none';
-                    if (e.currentTarget.nextElementSibling) {
-                      (e.currentTarget.nextElementSibling as HTMLElement).style.display = 'flex';
-                    }
-                  }}
                 />
-              ) : null}
-              <div
-                className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600 ${mediaInfo.thumbnail ? 'hidden' : ''}`}
-              >
-                <FileVideo className="size-10" />
-              </div>
+              ) : (
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600">
+                  <FileVideo className="size-10" />
+                </div>
+              )}
 
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">

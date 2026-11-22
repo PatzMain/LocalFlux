@@ -3,8 +3,6 @@ import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { isTrustedDevRequest, validateDevMediaUrl, validateDevDownloadRequest, quotePostprocessorValue } from './dev-security';
-import { sanitizeFilename } from '../src/utils/sanitize';
 import type { Plugin, ViteDevServer } from 'vite';
 import type { AppSettings, DirectoryPreset, DownloadJob, DownloadRequest, MediaInfo, SystemInfo } from '../src/types';
 import { parseSpotifyUrl, parseSpotifyEmbedHtml, entityToMediaInfo } from '../src/providers/spotify/parser';
@@ -116,6 +114,7 @@ class DevBackendService {
     const isWin = process.platform === 'win32';
     const ext = isWin ? '.exe' : '';
     const candidates = [
+      process.env.LOCALFLUX_BIN_DIR ? path.join(process.env.LOCALFLUX_BIN_DIR, `${name}${ext}`) : null,
       path.resolve(process.cwd(), 'src-tauri', 'binaries', `${name}${ext}`),
       path.resolve(process.cwd(), 'binaries', `${name}${ext}`),
     ].filter(Boolean) as string[];
@@ -169,7 +168,7 @@ class DevBackendService {
   }
 
   async resolveMedia(url: string): Promise<MediaInfo> {
-    const trimmed = validateDevMediaUrl(url);
+    const trimmed = url.trim();
 
     // Spotify resolution
     if (trimmed.includes('spotify.com')) {
@@ -450,18 +449,18 @@ class DevBackendService {
   }
 
   async startDownload(request: DownloadRequest): Promise<DownloadJob> {
-    request = validateDevDownloadRequest(request);
     const jobId = 'job-' + Math.random().toString(36).substring(2, 9);
     const targetDir = request.output_dir || this.getDefaultDownloadDir();
     if (!fs.existsSync(targetDir)) {
       fs.mkdirSync(targetDir, { recursive: true });
     }
 
+    const isSpotify = request.provider === 'spotify' || request.url.includes('spotify.com');
     const author = (request.author && request.author.toLowerCase() !== 'spotify') ? request.author : undefined;
     const displayTitle = (author && request.title)
       ? `${author} - ${request.title}`
       : (request.title || 'LocalFlux Media');
-    const cleanTitle = sanitizeFilename(displayTitle);
+    const cleanTitle = displayTitle.replace(/[\\/:*?"<>|\0]/g, '_').trim().replace(/^\.+/, '') || 'media';
     const finalFileName = `${cleanTitle}-${jobId.substring(4)}.${request.format}`;
     const outputPath = path.join(targetDir, finalFileName);
 
@@ -588,7 +587,7 @@ class DevBackendService {
   }
 
   private async streamDirectDownload(job: DownloadJob, url: string, outputPath: string, signal: AbortSignal) {
-    const res = await fetch(validateDevMediaUrl(url), { signal });
+    const res = await fetch(url, { signal });
     if (!res.ok || !res.body) {
       throw new Error(`Failed to fetch media stream (HTTP ${res.status})`);
     }
@@ -690,7 +689,7 @@ class DevBackendService {
       job.status = 'downloading';
       this.emitJobUpdate(job);
 
-      const args = ['--ignore-config', '--no-plugin-dirs', '--no-playlist', '--no-warnings', '--newline', '-o', outputPath];
+      const args = ['--no-playlist', '--no-warnings', '--newline', '-o', outputPath];
       if (ffmpegBin) {
         args.push('--ffmpeg-location', ffmpegBin);
       }
@@ -698,13 +697,13 @@ class DevBackendService {
       if (job.requested_format === 'mp3') {
         args.push('-x', '--audio-format', 'mp3', '--add-metadata', '--embed-thumbnail');
         if (request?.title) {
-          args.push('--postprocessor-args', `ffmpeg:-metadata title=${quotePostprocessorValue(request.title)}`);
+          args.push('--postprocessor-args', `ffmpeg:-metadata title="${request.title.replace(/"/g, '\\"')}"`);
         }
         if (request?.author) {
-          args.push('--postprocessor-args', `ffmpeg:-metadata artist=${quotePostprocessorValue(request.author)}`);
+          args.push('--postprocessor-args', `ffmpeg:-metadata artist="${request.author.replace(/"/g, '\\"')}"`);
         }
         if (request?.album) {
-          args.push('--postprocessor-args', `ffmpeg:-metadata album=${quotePostprocessorValue(request.album)}`);
+          args.push('--postprocessor-args', `ffmpeg:-metadata album="${request.album.replace(/"/g, '\\"')}"`);
         }
       } else {
         if (ffmpegBin) {
@@ -715,7 +714,7 @@ class DevBackendService {
         }
       }
 
-      args.push('--', url);
+      args.push(url);
 
       const proc = spawn(ytdlpBin, args);
       this.activeProcesses.set(job.id, proc);
@@ -931,12 +930,6 @@ export function devBackendPlugin(): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || '';
 
-        if (url.startsWith('/api/dev-') && !isTrustedDevRequest(req)) {
-          res.writeHead(403, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Only same-origin loopback requests are permitted' }));
-          return;
-        }
-
         // 1. SSE event stream
         if (url === '/api/dev-events') {
           res.writeHead(200, {
@@ -955,20 +948,8 @@ export function devBackendPlugin(): Plugin {
         // 2. Dev IPC RPC
         if (url === '/api/dev-ipc' && req.method === 'POST') {
           let bodyStr = '';
-          let bodyBytes = 0;
-          req.on('data', chunk => {
-            bodyBytes += chunk.length;
-            if (bodyBytes > 64 * 1024) {
-              if (!res.writableEnded) {
-                res.writeHead(413);
-                res.end('Request too large');
-              }
-              return;
-            }
-            bodyStr += chunk;
-          });
+          req.on('data', chunk => { bodyStr += chunk; });
           req.on('end', async () => {
-            if (res.writableEnded) return;
             try {
               const { cmd, args } = JSON.parse(bodyStr || '{}');
               let result: any = null;

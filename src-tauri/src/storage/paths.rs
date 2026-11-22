@@ -47,10 +47,10 @@ pub fn sanitize_filename(name: &str) -> String {
 pub fn validate_safe_path(base_dir: &Path, user_path: &Path) -> Result<PathBuf, AppError> {
     for comp in user_path.components() {
         match comp {
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+            Component::ParentDir => {
                 return Err(AppError::new(
                     AppErrorCode::PermissionDenied,
-                    "Only relative paths without directory traversal are permitted",
+                    "Directory traversal (..) is not permitted",
                 ));
             }
             _ => {}

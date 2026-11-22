@@ -9,20 +9,6 @@ const DEFAULT_OWNER = 'PatzMain';
 const DEFAULT_REPO = 'LocalFlux';
 export const CURRENT_APP_VERSION: string = tauriConfig.version || packageInfo.version;
 
-export function isTrustedUpdateUrl(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return false;
-    return ['github.com', 'api.github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com'].includes(url.hostname) ||
-      /^github-production-release-asset-[a-zA-Z0-9-]+\.amazonaws\.com$/.test(url.hostname);
-  } catch { return false; }
-}
-
-function isSafeApkFileName(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 200 && /^[^/\\:\u0000-\u001f\u007f]+\.apk$/i.test(value);
-}
-
 export function isNewerVersion(remoteTagOrVersion: string, currentVersion: string): boolean {
   const clean = (v: string) => v.trim().replace(/^[vV]/, '').split('-')[0];
   const rParts = clean(remoteTagOrVersion).split('.').map(p => parseInt(p, 10) || 0);
@@ -96,17 +82,21 @@ export function clearSnooze(): void {
   }
 }
 
-// Optional credentials live only in memory; remove old plaintext persistence.
-let sessionGitHubToken = '';
 export function getStoredGitHubToken(): string {
-  safeStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
-  return sessionGitHubToken;
+  try {
+    return safeStorage.getItem(GITHUB_TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
 }
 
 export function setStoredGitHubToken(token: string): void {
   try {
-    safeStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
-    sessionGitHubToken = token.trim();
+    if (!token || !token.trim()) {
+      safeStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
+    } else {
+      safeStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token.trim());
+    }
   } catch (e) {
     console.error('Failed to store GitHub token:', e);
   }
@@ -174,7 +164,7 @@ export async function checkForUpdate(
     headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
 
-  const response = await fetch(url, { headers, redirect: 'error' });
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new Error(`GitHub API check failed with status: ${response.status} ${response.statusText}`);
   }
@@ -189,9 +179,7 @@ export async function checkForUpdate(
 
     const remoteTag = rel.tag_name || '';
     if (isNewerVersion(remoteTag, currentVersion)) {
-      const assets = Array.isArray(rel.assets) ? rel.assets.filter((asset: any) =>
-        asset && isSafeApkFileName(asset.name) && isTrustedUpdateUrl(effectiveToken ? asset.url : asset.browser_download_url)
-      ) : [];
+      const assets = rel.assets || [];
       const cleanVer = remoteTag.replace(/^[vV]/, '');
       const apkAsset =
         assets.find(
@@ -266,11 +254,7 @@ export function downloadApk(
   onProgress?: (progress: ApkDownloadProgress) => void
 ): () => void {
   const effectiveToken = token?.trim() || getStoredGitHubToken();
-  if (!isTrustedUpdateUrl(downloadUrl)) throw new Error('Update downloads require a trusted GitHub HTTPS URL.');
-  if (!isSafeApkFileName(fileName)) throw new Error('Update downloads require a safe APK file name.');
-  const updateUrl = new URL(downloadUrl);
-  const authHeader = effectiveToken && updateUrl.hostname === 'api.github.com'
-    ? `Bearer ${effectiveToken}` : null;
+  const authHeader = effectiveToken ? `Bearer ${effectiveToken}` : null;
 
   let active = true;
 

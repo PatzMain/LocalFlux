@@ -5,155 +5,296 @@ param(
     [switch]$SkipSign,
     [switch]$Publish,
     [switch]$CheckType,
-    [switch]$ForceRust,
-    [string]$BuildConfig = 'build.local.json',
-    [string]$AndroidSdk,
-    [string]$Jdk,
-    [string]$Ndk,
-    [string]$SizeBaseline
+    [switch]$ForceRust
 )
-$ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
-$originalLocation = Get-Location
 
+$ErrorActionPreference = 'Stop'
+$totalSw = [System.Diagnostics.Stopwatch]::StartNew()
+
+Write-Host "==========================================" -ForegroundColor Cyan
+Write-Host "   Building LocalFlux APK (Android)       " -ForegroundColor Cyan
+Write-Host "==========================================" -ForegroundColor Cyan
+
+# Helper to execute native tools with strict exit code checking and timing telemetry
 function Invoke-NativeCommand {
-    param([string]$Description, [scriptblock]$Command)
-    Write-Host "`n$Description" -ForegroundColor Cyan
+    param(
+        [string]$Description,
+        [scriptblock]$Command
+    )
+    Write-Host "`n$Description" -ForegroundColor Yellow
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     & $Command
-    if ($LASTEXITCODE -ne 0) { throw "$Description failed (exit $LASTEXITCODE)" }
+    $exitCode = $LASTEXITCODE
+    $sw.Stop()
+    if ($exitCode -ne 0) {
+        throw "$Description failed with exit code $exitCode (after $([math]::Round($sw.Elapsed.TotalSeconds, 2))s)"
+    }
+    Write-Host "  Completed in $([math]::Round($sw.Elapsed.TotalSeconds, 2))s" -ForegroundColor DarkGray
 }
 
-try {
-    Set-Location -LiteralPath $root
-    if ($SizeBaseline) { $SizeBaseline = (Resolve-Path -LiteralPath $SizeBaseline).Path }
-    $configPath = Join-Path $root $BuildConfig
-    $config = if (Test-Path -LiteralPath $configPath) { Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json } else { $null }
-    if (-not $AndroidSdk) { $AndroidSdk = $config.androidSdk }
-    if (-not $Jdk) { $Jdk = $config.jdk }
-    if (-not $Ndk) { $Ndk = $config.ndk }
-    if (-not $AndroidSdk) {
-        $AndroidSdk = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Android/Sdk'
-    }
-    if (-not $Jdk) {
-        $javaCommand = Get-Command java.exe -ErrorAction SilentlyContinue
-        if ($javaCommand) { $Jdk = Split-Path (Split-Path $javaCommand.Source -Parent) -Parent }
-    }
-    if (-not $Jdk) { throw 'JDK not found. Pass -Jdk or set jdk in build.local.json.' }
-    if (-not $Ndk) {
-        $candidate = Get-ChildItem -LiteralPath (Join-Path $AndroidSdk 'ndk') -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-        if ($candidate) { $Ndk = $candidate.FullName }
-    }
-    if (-not $Ndk) { throw 'Android NDK not found. Pass -Ndk or set ndk in build.local.json.' }
-    $javaExe = Join-Path $Jdk 'bin/java.exe'
-    $ndkBin = Join-Path $Ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin'
-    $linker = Join-Path $ndkBin 'aarch64-linux-android24-clang.cmd'
-    foreach ($required in @($javaExe, $linker, $AndroidSdk)) {
-        if (-not (Test-Path -LiteralPath $required)) { throw "Missing build tool: $required. Set paths in build.local.json or pass -AndroidSdk, -Jdk and -Ndk." }
-    }
-    if ($Publish -and $SkipSign) { throw 'Publishing requires signature verification; remove -SkipSign.' }
-    $androidDir = Join-Path $root 'src-tauri/gen/android'
-    $appDir = Join-Path $androidDir 'app'
-    if (-not $SkipSign -and -not (Test-Path -LiteralPath (Join-Path $appDir 'signing.properties'))) {
-        throw 'Signed builds require an ignored app/signing.properties file. See README.md. Use -SkipSign for an unsigned local APK.'
-    }
-
-    # SDK discovery through Gradle's local configuration, never host variables.
-    $sdkPath = $AndroidSdk.Replace('\', '/').Replace(':', '\:')
-    Set-Content -LiteralPath (Join-Path $androidDir 'local.properties') -Value "sdk.dir=$sdkPath" -Encoding ASCII
-    if (-not $SkipFrontend) {
-        Invoke-NativeCommand 'Building frontend and checking TypeScript' { & npm.cmd run build }
-    }
-
-    $nativeLib = Join-Path $root 'src-tauri/target/aarch64-linux-android/release/liblocalflux_lib.so'
-    if (-not $SkipRust) {
-        # Cargo supplies build-only metadata to upstream Tauri/Wry/cc code.
-        # Paths come from arguments/local JSON; no host variables are modified.
-        $cargoLinker = $linker.Replace('\', '/')
-        $cargoTarget = (Join-Path $root 'src-tauri/target').Replace('\', '/')
-        $generatedKotlin = Join-Path $appDir 'src/main/java/com/localflux/app/generated'
-        New-Item -ItemType Directory -Path $generatedKotlin -Force | Out-Null
-        $cargoConfigLines = @(
-            "target.aarch64-linux-android.linker=`"$cargoLinker`"",
-            "build.target-dir=`"$cargoTarget`""
-        )
-        $buildMetadata = [ordered]@{
-            CC_aarch64_linux_android = $cargoLinker
-            CXX_aarch64_linux_android = (Join-Path $ndkBin 'aarch64-linux-android24-clang++.cmd').Replace('\', '/')
-            AR_aarch64_linux_android = (Join-Path $ndkBin 'llvm-ar.exe').Replace('\', '/')
-            TAURI_ANDROID_PROJECT_PATH = $androidDir.Replace('\', '/')
-            WRY_ANDROID_PACKAGE = 'com.localflux.app'
-            WRY_ANDROID_LIBRARY = 'localflux_lib'
-            WRY_ANDROID_KOTLIN_FILES_OUT_DIR = $generatedKotlin.Replace('\', '/')
-        }
-        foreach ($metadata in $buildMetadata.GetEnumerator()) {
-            $cargoConfigLines += "env.$($metadata.Key) = { value = `"$($metadata.Value)`", force = true }"
-        }
-        # Passing TOML strings as native arguments drops embedded quotes under
-        # Windows PowerShell 5.1. A generated, ignored config works on 5.1 and 7.
-        $cargoConfigDir = Join-Path $root '.cache'
-        New-Item -ItemType Directory -Path $cargoConfigDir -Force | Out-Null
-        $cargoConfigPath = Join-Path $cargoConfigDir 'android-build.toml'
-        [IO.File]::WriteAllText($cargoConfigPath, ($cargoConfigLines -join "`n"), [Text.UTF8Encoding]::new($false))
-        $cargoArgs = @(
-            'build', '--locked', '--manifest-path', (Join-Path $root 'src-tauri/Cargo.toml'),
-            '--package', 'localflux', '--target', 'aarch64-linux-android', '--lib', '--release',
-            '--config', $cargoConfigPath
-        )
-        Invoke-NativeCommand 'Building optimized Android Rust library' {
-            & cargo @cargoArgs
-        }
-    }
-    if (-not (Test-Path -LiteralPath $nativeLib)) { throw 'Native library missing; build Rust first.' }
-    $jniDir = Join-Path $appDir 'src/main/jniLibs/arm64-v8a'
-    New-Item -ItemType Directory -Path $jniDir -Force | Out-Null
-    Copy-Item -LiteralPath $nativeLib -Destination (Join-Path $jniDir 'liblocalflux_lib.so') -Force
-
-    $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-    $version = $package.version
-    $parts = $version.Split('.')
-    $versionCode = [int]$parts[0] * 10000 + [int]$parts[1] * 100 + [int]$parts[2].Split('-')[0]
-    Set-Content -LiteralPath (Join-Path $appDir 'tauri.properties') -Encoding ASCII -Value @(
-        "tauri.android.versionName=$version",
-        "tauri.android.versionCode=$versionCode"
+# Auto-detect JAVA_HOME if not already set or invalid
+if (-not $env:JAVA_HOME -or -not (Test-Path "$env:JAVA_HOME\bin\javac.exe")) {
+    $javaCandidates = @(
+        "C:\Program Files\Microsoft\jdk-17.0.20.8-hotspot",
+        "C:\Program Files\Eclipse Adoptium\jdk-17.0.10.7-hotspot",
+        "C:\Program Files\Java\jdk-17"
     )
-    Set-Location -LiteralPath $androidDir
-    $wrapper = Join-Path $androidDir 'gradle/wrapper/gradle-wrapper.jar'
-    $gradleArgs = @(
-        "-Dorg.gradle.java.home=$Jdk", '-classpath', $wrapper, 'org.gradle.wrapper.GradleWrapperMain',
-        ':app:assembleRelease', '--build-cache', "-PversionName=$version", "-PversionCode=$versionCode"
+    foreach ($c in $javaCandidates) {
+        if (Test-Path "$c\bin\javac.exe") {
+            $env:JAVA_HOME = $c
+            break
+        }
+    }
+}
+
+# Auto-detect ANDROID_HOME if not set or invalid
+if (-not $env:ANDROID_HOME -or -not (Test-Path $env:ANDROID_HOME)) {
+    if ($env:LOCALAPPDATA -and (Test-Path "$env:LOCALAPPDATA\Android\Sdk")) {
+        $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+    } elseif (Test-Path "C:\Users\Patz\AppData\Local\Android\Sdk") {
+        $env:ANDROID_HOME = "C:\Users\Patz\AppData\Local\Android\Sdk"
+    }
+}
+
+# Auto-detect NDK_HOME if not set or invalid
+if (-not $env:NDK_HOME -or -not (Test-Path $env:NDK_HOME)) {
+    if (Test-Path "$env:ANDROID_HOME\ndk\26.3.11579264") {
+        $env:NDK_HOME = "$env:ANDROID_HOME\ndk\26.3.11579264"
+    } elseif (Test-Path "$env:ANDROID_HOME\ndk") {
+        $latestNdk = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+        if ($latestNdk) {
+            $env:NDK_HOME = $latestNdk.FullName
+        }
+    }
+}
+
+$ndkBin = "$env:NDK_HOME\toolchains\llvm\prebuilt\windows-x86_64\bin"
+$env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
+
+# Auto-detect sccache for Rust compilation caching
+if (Get-Command "sccache" -ErrorAction SilentlyContinue) {
+    $env:RUSTC_WRAPPER = "sccache"
+    Write-Host "  Using sccache for Rust compilation acceleration" -ForegroundColor Green
+}
+
+# NDK compiler toolchain for Rust aarch64 with LLD linker acceleration
+$env:CC_aarch64_linux_android = "$ndkBin\aarch64-linux-android24-clang.cmd"
+$env:CXX_aarch64_linux_android = "$ndkBin\aarch64-linux-android24-clang++.cmd"
+$env:AR_aarch64_linux_android = "$ndkBin\llvm-ar.exe"
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "$ndkBin\aarch64-linux-android24-clang.cmd"
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-fuse-ld=lld"
+
+$root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+
+# 1. Build Vite frontend
+if (-not $SkipFrontend) {
+    Set-Location "$root"
+    Invoke-NativeCommand "[1/4] Compiling React/TypeScript Frontend..." {
+        if ($CheckType) {
+            cmd.exe /c npm run build
+        } else {
+            if (Test-Path "$root\node_modules\.bin\vite.cmd") {
+                cmd.exe /c ".\node_modules\.bin\vite.cmd build"
+            } else {
+                cmd.exe /c npx vite build
+            }
+        }
+    }
+} else {
+    Write-Host "`n[1/4] Skipping Frontend build (-SkipFrontend active)" -ForegroundColor DarkGray
+}
+
+# 2. Compile native Rust backend library
+$soSource = "$root\src-tauri\target\aarch64-linux-android\release\liblocalflux_lib.so"
+$jniDest = "$root\src-tauri\gen\android\app\src\main\jniLibs\arm64-v8a"
+$cacheDir = "$root\.cache"
+$stampFile = "$cacheDir\rust-build-stamp.sha"
+
+if (-not $SkipRust) {
+    # Compute change-detection stamp for Rust sources
+    $filesToHash = @()
+    $rustSrcDir = "$root\src-tauri\src"
+    if (Test-Path $rustSrcDir) {
+        $filesToHash += Get-ChildItem -Path $rustSrcDir -Recurse -File | Sort-Object FullName
+    }
+    $cargoToml = "$root\src-tauri\Cargo.toml"
+    if (Test-Path $cargoToml) {
+        $filesToHash += Get-Item $cargoToml
+    }
+    $cargoLock = "$root\src-tauri\Cargo.lock"
+    if (Test-Path $cargoLock) {
+        $filesToHash += Get-Item $cargoLock
+    }
+    $distDir = "$root\dist"
+    if (Test-Path $distDir) {
+        $filesToHash += Get-ChildItem -Path $distDir -Recurse -File | Sort-Object FullName
+    }
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $hashStrings = @()
+    foreach ($f in $filesToHash) {
+        $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+        # Normalize Cargo.toml and Cargo.lock to strip crate version so routine releases reuse precompiled Rust binary
+        if ($f.FullName -eq $cargoToml) {
+            $content = [System.IO.File]::ReadAllText($f.FullName)
+            $content = $content -replace '(?m)^\s*version\s*=\s*"[^"]+"\s*$', ''
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($content)
+        } elseif ($f.FullName -eq $cargoLock) {
+            $content = [System.IO.File]::ReadAllText($f.FullName)
+            $content = $content -replace '(?m)(name\s*=\s*"localflux"\s*\r?\n\s*)version\s*=\s*"[^"]+"', '$1'
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($content)
+        }
+        $fileHash = [System.BitConverter]::ToString($sha256.ComputeHash($bytes)) -replace '-'
+        $relPath = $f.FullName.Substring($root.Length).Replace('\', '/')
+        $hashStrings += "$($relPath):$($fileHash)"
+    }
+    $combinedBytes = [System.Text.Encoding]::UTF8.GetBytes(($hashStrings -join "`n"))
+    $currentStamp = ([System.BitConverter]::ToString($sha256.ComputeHash($combinedBytes)) -replace '-').ToLowerInvariant()
+
+    $prevStamp = if (Test-Path $stampFile) { (Get-Content $stampFile -Raw).Trim() } else { $null }
+    $canSkipRust = (-not $ForceRust) -and ($prevStamp -eq $currentStamp) -and (Test-Path $soSource)
+
+    if ($canSkipRust) {
+        Write-Host "`n[2/4] Rust native library is up to date, skipping recompilation." -ForegroundColor Green
+    } else {
+        Set-Location "$root\src-tauri"
+        Invoke-NativeCommand "[2/4] Compiling Rust Native Library for Android (aarch64)..." {
+            cargo build --package localflux --target aarch64-linux-android --features "custom-protocol" --lib --release
+        }
+
+        if (-not (Test-Path $cacheDir)) {
+            New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+        }
+        Set-Content -Path $stampFile -Value $currentStamp -NoNewline -Encoding ASCII
+    }
+
+    if (-not (Test-Path $jniDest)) {
+        New-Item -ItemType Directory -Force -Path $jniDest | Out-Null
+    }
+    Copy-Item -Force $soSource "$jniDest\liblocalflux_lib.so"
+} else {
+    Write-Host "`n[2/4] Skipping Rust compilation (-SkipRust active)" -ForegroundColor DarkGray
+}
+
+# Extract dynamic version from package.json
+$pkgJson = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
+$version = $pkgJson.version
+
+# Compute integer versionCode from semver (e.g. 0.1.3 -> 103)
+$vParts = $version.Split('.')
+$vMajor = [int]$vParts[0]
+$vMinor = if ($vParts.Length -gt 1) { [int]$vParts[1] } else { 0 }
+$vPatch = if ($vParts.Length -gt 2) { [int]$vParts[2].Split('-')[0] } else { 0 }
+$versionCode = ($vMajor * 10000) + ($vMinor * 100) + $vPatch
+if ($versionCode -le 0) { $versionCode = 1 }
+
+# Synchronize tauri.properties for Android build
+$tauriPropPath = "$root\src-tauri\gen\android\app\tauri.properties"
+$tauriPropContent = @"
+// THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.
+tauri.android.versionName=$version
+tauri.android.versionCode=$versionCode
+"@
+Set-Content -Path $tauriPropPath -Value $tauriPropContent -Encoding ASCII
+Write-Host "`nTarget Version: $version (versionCode: $versionCode)" -ForegroundColor Cyan
+
+# Verify tauri.settings.gradle points to existing directories; if not, remove to trigger auto-discovery
+$tauriSettingsFile = "$root\src-tauri\gen\android\tauri.settings.gradle"
+if (Test-Path $tauriSettingsFile) {
+    $tsContent = Get-Content $tauriSettingsFile -Raw
+    $pathMatches = [regex]::Matches($tsContent, 'new File\(["'']([^"'']+)["'']\)')
+    $hasMissingPath = $false
+    foreach ($pm in $pathMatches) {
+        $cleanP = $pm.Groups[1].Value.Replace('\\', '\')
+        if (-not (Test-Path $cleanP)) {
+            $hasMissingPath = $true
+            break
+        }
+    }
+    if ($hasMissingPath) {
+        Write-Host "Stale paths detected in tauri.settings.gradle; removing for dynamic discovery." -ForegroundColor DarkGray
+        Remove-Item -Force $tauriSettingsFile
+    }
+}
+
+# 3. Assemble Android Release APK via Gradle with build cache & parallel workers
+Set-Location "$root\src-tauri\gen\android"
+Invoke-NativeCommand "[3/4] Packaging Signed Android Release APK with Gradle..." {
+    .\gradlew.bat :app:assembleRelease --build-cache --parallel --daemon "-PversionName=$version" "-PversionCode=$versionCode" -x lintVitalRelease -x lintVitalAnalyzeRelease -x checkReleaseDuplicateClasses -x checkReleaseAarMetadata
+}
+
+# Copy output to dist-apk
+$outDir = "$root\dist-apk"
+if (-not (Test-Path $outDir)) {
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+}
+$targetApk = "$outDir\LocalFlux-v$version.apk"
+$releaseApk = "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-release.apk"
+
+if (-not (Test-Path $releaseApk)) {
+    # Fallback checks across possible Gradle artifact output locations
+    $candidates = @(
+        "$root\src-tauri\gen\android\app\build\outputs\apk\arm64\release\app-arm64-release.apk",
+        "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-arm64-release.apk",
+        "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-arm64-v8a-release.apk"
     )
-    if ($SkipSign) { $gradleArgs += '-PunsignedRelease=true' }
-    Invoke-NativeCommand 'Assembling release APK with R8, resource shrinking and release checks' {
-        & $javaExe @gradleArgs
+    foreach ($c in $candidates) {
+        if (Test-Path $c) {
+            $releaseApk = $c
+            break
+        }
     }
-    # Select this task's output explicitly; stale split/signed/debug artifacts
-    # elsewhere under outputs must never become a release candidate.
-    $apkName = if ($SkipSign) { 'app-release-unsigned.apk' } else { 'app-release.apk' }
-    $apkPath = Join-Path $appDir "build/outputs/apk/release/$apkName"
-    $apk = Get-Item -LiteralPath $apkPath -ErrorAction SilentlyContinue
-    if (-not $apk) { throw 'No release APK was generated.' }
-    if (-not $SkipSign) {
-        $buildTools = Get-ChildItem -LiteralPath (Join-Path $AndroidSdk 'build-tools') -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-        $signerJar = Join-Path $buildTools.FullName 'lib/apksigner.jar'
-        $zipalign = Join-Path $buildTools.FullName 'zipalign.exe'
-        Invoke-NativeCommand 'Verifying release signature' { & $javaExe -jar $signerJar verify --verbose $apk.FullName }
-        Invoke-NativeCommand 'Verifying APK alignment' { & $zipalign -c 4 $apk.FullName }
+    if (-not (Test-Path $releaseApk)) {
+        throw "Release APK was not generated at $releaseApk"
     }
-    $outDir = Join-Path $root 'dist-apk'
-    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-    $suffix = if ($SkipSign) { '-unsigned' } else { '' }
-    $targetApk = Join-Path $outDir "LocalFlux-v$version$suffix.apk"
-    Copy-Item -LiteralPath $apk.FullName -Destination $targetApk -Force
-    if (-not $SkipSign) { Copy-Item -LiteralPath $apk.FullName -Destination (Join-Path $outDir 'LocalFlux-release.apk') -Force }
-    $sizeMb = [math]::Round((Get-Item -LiteralPath $targetApk).Length / 1000000, 2)
-    Write-Host "APK: $targetApk ($sizeMb MB)" -ForegroundColor Green
-    $sizeArgs = @((Join-Path $root 'scripts/apk-size.mjs'), $targetApk)
-    if ($SizeBaseline) { $sizeArgs += @('--baseline', $SizeBaseline) }
-    Invoke-NativeCommand 'Reporting packaged size' { & node @sizeArgs }
-    if ($Publish) {
-        Set-Location -LiteralPath $root
-        Invoke-NativeCommand 'Publishing verified release' { & node (Join-Path $root 'scripts/publish-release.mjs') }
+}
+
+# Prune older historical APKs to ensure dist-apk/ strictly contains only the latest release artifacts
+Get-ChildItem -Path $outDir -Filter "*.apk" -File -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.FullName -ne $targetApk -and $_.FullName -ne "$outDir\LocalFlux-release.apk") {
+        Write-Host "  -> Pruned stale historical build: $($_.Name)" -ForegroundColor DarkGray
+        Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
     }
-} finally {
-    Set-Location -LiteralPath $originalLocation.Path
+}
+
+Copy-Item -Force $releaseApk $targetApk
+Copy-Item -Force $releaseApk "$outDir\LocalFlux-release.apk"
+
+# 4. Verify APK signature schemes and alignment
+if (-not $SkipSign) {
+    $buildTools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+    $apksignerExe = $null
+    foreach ($bt in $buildTools) {
+        if (Test-Path "$($bt.FullName)\apksigner.bat") {
+            $apksignerExe = "$($bt.FullName)\apksigner.bat"
+            break
+        }
+    }
+
+    if ($apksignerExe) {
+        Invoke-NativeCommand "[4/4] Verifying APK Signatures & Alignment..." {
+            & $apksignerExe verify --verbose "$targetApk"
+        }
+    } else {
+        Write-Warning "apksigner.bat not found in $env:ANDROID_HOME\build-tools; skipping signature verification."
+    }
+} else {
+    Write-Host "`n[4/4] Skipping APK signature verification (-SkipSign active)" -ForegroundColor DarkGray
+}
+
+$totalSw.Stop()
+Set-Location "$root"
+Write-Host "`n==========================================" -ForegroundColor Green
+Write-Host " RELEASE BUILD SUCCESSFUL! ($([math]::Round($totalSw.Elapsed.TotalSeconds, 2))s total)" -ForegroundColor Green
+Write-Host " APK Location: $targetApk" -ForegroundColor Green
+Write-Host " Ready for Google Drive & Phone Installation" -ForegroundColor Green
+Write-Host "==========================================" -ForegroundColor Green
+
+if ($Publish) {
+    Invoke-NativeCommand "[Auto-Publish] Publishing release to GitHub Releases via REST API..." {
+        node "$root\scripts\publish-release.mjs"
+    }
+    Write-Host "`n🚀 Release published to GitHub Releases successfully!" -ForegroundColor Green
+} else {
+    Write-Host "`n👉 Tip: Run 'npm run release' or 'npm run release:publish' to upload directly to GitHub Releases in ~10s." -ForegroundColor DarkCyan
 }

@@ -8,22 +8,6 @@ pub async fn emergency_cleanup() -> Result<(), AppError> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn read_clipboard() -> Result<String, String> {
-    #[cfg(not(target_os = "android"))]
-    {
-        let mut clipboard = arboard::Clipboard::new()
-            .map_err(|e| format!("Failed to open system clipboard: {e}"))?;
-        clipboard
-            .get_text()
-            .map_err(|e| format!("Failed to read clipboard text: {e}"))
-    }
-    #[cfg(target_os = "android")]
-    {
-        Err("Native clipboard reading on Android is handled via DownloaderBridge".into())
-    }
-}
-
 #[derive(serde::Serialize)]
 pub struct SystemInfo {
     pub platform: String,

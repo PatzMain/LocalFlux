@@ -71,15 +71,6 @@ export function updateCargoToml(cargoPath, newVersion) {
   return true;
 }
 
-export function updateCargoLock(lockPath, newVersion) {
-  if (!fs.existsSync(lockPath)) return false;
-  const content = fs.readFileSync(lockPath, 'utf8');
-  const appPackage = /(\[\[package\]\]\s*name = "localflux"\s*version = ")[^"]+(")/;
-  if (!appPackage.test(content)) throw new Error(`Could not find localflux package in ${lockPath}`);
-  fs.writeFileSync(lockPath, content.replace(appPackage, (_, prefix, suffix) => `${prefix}${newVersion}${suffix}`), 'utf8');
-  return true;
-}
-
 export function updateTauriConfig(configPath, newVersion) {
   const content = fs.readFileSync(configPath, 'utf8');
   const json = JSON.parse(content);
@@ -141,7 +132,6 @@ export function bumpVersion(rootDir = ROOT_DIR, bumpTypeOrVersion = 'patch') {
   const pkgPath = path.join(rootDir, 'package.json');
   const lockPath = path.join(rootDir, 'package-lock.json');
   const cargoPath = path.join(rootDir, 'src-tauri', 'Cargo.toml');
-  const cargoLockPath = path.join(rootDir, 'src-tauri', 'Cargo.lock');
   const tauriConfPath = path.join(rootDir, 'src-tauri', 'tauri.conf.json');
   const tauriPropPath = path.join(rootDir, 'src-tauri', 'gen', 'android', 'app', 'tauri.properties');
   const changelogPath = path.join(rootDir, 'CHANGELOG.md');
@@ -157,7 +147,6 @@ export function bumpVersion(rootDir = ROOT_DIR, bumpTypeOrVersion = 'patch') {
   updatePackageJson(pkgPath, newVersion);
   updatePackageLockJson(lockPath, newVersion);
   updateCargoToml(cargoPath, newVersion);
-  updateCargoLock(cargoLockPath, newVersion);
   updateTauriConfig(tauriConfPath, newVersion);
   updateTauriProperties(tauriPropPath, newVersion);
   updateChangelog(changelogPath, newVersion);
@@ -169,7 +158,6 @@ export function bumpVersion(rootDir = ROOT_DIR, bumpTypeOrVersion = 'patch') {
       pkgPath,
       lockPath,
       cargoPath,
-      cargoLockPath,
       tauriConfPath,
       tauriPropPath,
       changelogPath

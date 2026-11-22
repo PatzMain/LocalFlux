@@ -17,8 +17,8 @@ Android 10+ (API level 29+) enforces W^X (noexec) memory protection on writable 
    - The Android package manager unpacks these into the application's `nativeLibraryDir` (`/data/app/.../lib/arm64/`) with native executable (`+x`) permissions.
 2. **Runtime Discovery**:
    - `src-tauri/src/media/binaries.rs` probes `nativeLibraryDir`, `/data/data/com.localflux.app/lib/`, and `/data/data/com.localflux.app/files/bin/` sequentially before falling back to system path.
-3. **Local configuration**:
-   - Place development binaries in this directory. No environment override is used.
+3. **Environment Override**:
+   - For development, testing, and sideloading custom builds, the environment variable `LOCALFLUX_BIN_DIR` can point directly to any directory containing the target executables.
 
 ## Desktop Strategy (Windows / macOS / Linux)
 
