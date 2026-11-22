@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   CheckSquare,
   Clock,
@@ -15,6 +15,7 @@ import { Badge } from "../../components/ui/Badge";
 import { SpotifyIcon } from "../../components/ui/BrandIcons";
 import { MediaInfo, TrackItem } from "../../types";
 import { formatDuration } from "../../utils/formatters";
+import { Pagination, pageSlice } from "../../components/ui/Pagination";
 
 export interface SpotifyTracklistProps {
   mediaInfo: MediaInfo;
@@ -38,8 +39,23 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
     () => new Set(initialTracks.map((t) => t.id))
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(0);
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    setPage(0);
+  }, [searchQuery, mediaInfo]);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = "";
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   // Filter tracks by title or artist
   const filteredTracks = useMemo(() => {
@@ -118,6 +134,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
               alt={mediaInfo.title}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg object-cover border border-white/10 shadow-lg shrink-0"
               loading="lazy"
+              decoding="async"
             />
           ) : (
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg bg-gray-800 border border-white/10 flex items-center justify-center text-cyan-400 shrink-0">
@@ -195,7 +212,7 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
             <p className="text-sm">No tracks matched &quot;{searchQuery}&quot;</p>
           </div>
         ) : (
-          filteredTracks.map((track) => {
+          pageSlice(filteredTracks, page).map((track) => {
             const isSelected = selectedIds.has(track.id);
             const isPlaying = activePreviewId === track.id;
             const durationFormatted = track.duration_ms
@@ -278,6 +295,8 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
           })
         )}
       </div>
+
+      <Pagination count={filteredTracks.length} page={page} onChange={setPage} />
 
       {/* 3. Sticky Bottom Enqueue Action Bar */}
       <div className="sticky bottom-0 p-3 sm:p-4 rounded-xl border border-cyan-500/30 bg-gray-950/90 backdrop-blur-md shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">

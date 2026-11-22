@@ -372,15 +372,28 @@ async fn execute_download_pipeline(
         let title = request.title.as_deref().unwrap_or("");
         let author = request.author.as_deref().unwrap_or("");
         let album = request.album.as_deref();
-
-        // 1. Resolve direct MP3 download stream URL
-        let stream_url = crate::providers::spotify_dl::resolve_spotify_mp3_download_url(title, author, url).await?;
-
-        // 2. Stream into raw scratch file
         let raw_file = scratch_dir.join(format!("raw_{}.mp3", job_id));
+        let cover_file = scratch_dir.join("cover.img");
+
+        // Fetch cover art concurrently while downloading audio
+        let thumb_url_owned = request
+            .thumbnail
+            .as_deref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let cover_path_clone = cover_file.clone();
+        let cover_handle = tokio::spawn(async move {
+            if let Some(thumb) = thumb_url_owned {
+                crate::providers::spotify_dl::download_cover_image(&thumb, &cover_path_clone)
+                    .await
+                    .is_ok()
+            } else {
+                false
+            }
+        });
+
         let job_id_clone = job_id.to_string();
         let app_clone = app.clone();
-
         let progress_cb = move |pct: f32, speed: String, eta: String, downloaded: u64, total: u64| {
             let store = StateStore::global();
             if let Some(mut job) = store.get_job(&job_id_clone) {
@@ -397,9 +410,57 @@ async fn execute_download_pipeline(
             }
         };
 
-        crate::providers::spotify_dl::download_spotify_stream(&stream_url, &raw_file, token.clone(), progress_cb).await?;
+        // 1. Try direct SpotSaver stream; fall back cleanly to yt-dlp ytsearch1 if SpotSaver is unavailable
+        let spot_ok = match crate::providers::spotify_dl::resolve_spotify_mp3_download_url(title, author, url).await {
+            Ok(stream_url) => crate::providers::spotify_dl::download_spotify_stream(
+                &stream_url,
+                &raw_file,
+                token.clone(),
+                progress_cb,
+            )
+            .await
+            .is_ok(),
+            Err(e) => {
+                log::warn!("SpotSaver failed ({e}), falling back to yt-dlp audio search");
+                false
+            }
+        };
 
-        // 3. Tag and finalize with local FFmpeg
+        if !spot_ok {
+            if token.is_cancelled() {
+                return Err(AppError::new(AppErrorCode::Cancelled, "Download cancelled by user"));
+            }
+            let query = if !author.trim().is_empty() && !author.eq_ignore_ascii_case("spotify") {
+                format!("ytsearch1:{} - {} audio", author.trim(), title.trim())
+            } else {
+                format!("ytsearch1:{} audio", title.trim())
+            };
+            let out_tpl = scratch_dir.join("fallback_spotify.%(ext)s");
+            let out_tpl_str = out_tpl.to_string_lossy().to_string();
+            let yt_args = vec![
+                "--no-playlist",
+                "--no-warnings",
+                "-x",
+                "--audio-format",
+                "mp3",
+                "--audio-quality",
+                "0",
+                "--ffmpeg-location",
+                &bins.ffmpeg,
+                "-o",
+                &out_tpl_str,
+                &query,
+            ];
+            run_supervised_process::<fn(String)>(&bins.ytdlp, &yt_args, Some(scratch_dir), Some(token.clone()), None).await?;
+            let fb_mp3 = scratch_dir.join("fallback_spotify.mp3");
+            if fb_mp3.exists() {
+                let _ = fs::rename(&fb_mp3, &raw_file).or_else(|_| fs::copy(&fb_mp3, &raw_file).map(|_| ()));
+            }
+        }
+
+        let has_cover = cover_handle.await.unwrap_or(false) && cover_file.exists();
+
+        // 3. Tag and finalize with local FFmpeg (UTF-8 ID3v2.3 + normalized JPEG cover art)
         let prefix = if !author.trim().is_empty() && !title.trim().is_empty() {
             sanitize_filename(&format!("{} - {}", author.trim(), title.trim()))
         } else if !title.trim().is_empty() {
@@ -416,8 +477,11 @@ async fn execute_download_pipeline(
             Some(title),
             Some(author),
             album,
-        ).await?;
+            if has_cover { Some(&cover_file) } else { None },
+        )
+        .await?;
 
+        let _ = fs::remove_file(&cover_file);
         let safe_name = sanitize_filename(&format!("{}.mp3", prefix));
         let final_dest = resolve_unique_path(&target_dir.join(safe_name));
         atomic_move_or_copy(&final_scratch, &final_dest)?;
@@ -687,9 +751,36 @@ async fn execute_download_pipeline(
         let file_name = src_file.file_name().and_then(|n| n.to_str()).unwrap_or("output");
         sanitize_filename(file_name)
     };
+
+    // Guaranteed cover art & UTF-8 ID3v2.3 pass for non-Spotify MP3 downloads (YouTube/TikTok/Twitter/Direct)
+    let mut final_src = src_file;
+    if !is_spotify && request.format == RequestedFormat::Mp3 {
+        if let Some(thumb_url) = request.thumbnail.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let cover_file = scratch_dir.join("cover_nonspotify.img");
+            if crate::providers::spotify_dl::download_cover_image(thumb_url, &cover_file).await.is_ok() {
+                let tagged_path = scratch_dir.join(format!("tagged_mp3_{}.mp3", job_id));
+                if crate::providers::spotify_dl::tag_spotify_mp3(
+                    &bins.ffmpeg,
+                    &final_src,
+                    &tagged_path,
+                    request.title.as_deref(),
+                    request.author.as_deref(),
+                    request.album.as_deref(),
+                    Some(&cover_file),
+                )
+                .await
+                .is_ok()
+                {
+                    final_src = tagged_path;
+                }
+                let _ = fs::remove_file(&cover_file);
+            }
+        }
+    }
+
     let final_dest = resolve_unique_path(&target_dir.join(safe_name));
 
-    atomic_move_or_copy(&src_file, &final_dest)?;
+    atomic_move_or_copy(&final_src, &final_dest)?;
 
     Ok(final_dest.to_string_lossy().to_string())
 }
@@ -709,6 +800,20 @@ pub async fn cancel_download(app: AppHandle, job_id: String) -> Result<bool, App
         let _ = app.emit("download-update", &job);
     }
     Ok(cancelled)
+}
+
+#[tauri::command]
+pub async fn cancel_all_downloads(app: AppHandle) -> Result<bool, AppError> {
+    let store = StateStore::global();
+    let active = store.get_active();
+    for mut job in active {
+        CancellationRegistry::global().cancel(&job.id);
+        job.status = JobStatus::Cancelled;
+        job.error = Some("Cancelled by user".to_string());
+        let _ = store.add_or_update(job.clone());
+        let _ = app.emit("download-update", &job);
+    }
+    Ok(true)
 }
 
 

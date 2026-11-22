@@ -8,6 +8,26 @@ pub async fn emergency_cleanup() -> Result<(), AppError> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn read_clipboard() -> Result<String, AppError> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let text = tokio::task::spawn_blocking(|| {
+            arboard::Clipboard::new()
+                .and_then(|mut cb| cb.get_text())
+                .map_err(|e| format!("Failed to read clipboard: {e}"))
+        })
+        .await
+        .map_err(|e| AppError::new(crate::errors::AppErrorCode::UnknownError, format!("Clipboard task failed: {e}")))?
+        .map_err(|e| AppError::new(crate::errors::AppErrorCode::PermissionDenied, e))?;
+        Ok(text.trim().to_string())
+    }
+    #[cfg(target_os = "android")]
+    {
+        Ok(String::new())
+    }
+}
+
 #[derive(serde::Serialize)]
 pub struct SystemInfo {
     pub platform: String,

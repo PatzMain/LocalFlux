@@ -38,8 +38,34 @@ src/
     tiktok/             # TikTok adapter (video path validator, regex ID extractor, vm/vt.tiktok.com shortlinks, TikWM API native resolution parsing, watermark-free direct MP4/MP3 fallback)
     direct/             # Direct audio/video URLs
   
-## Media Extraction & Bulletproof Fallback Engine
-- **Native Resolution Extraction**: No hardcoded `1080p` or `720p` presets. Preserves exact native dimensions and aspect ratios for portrait and vertical videos (e.g. `720x1280`, `1080x1920`, or `Original Native`). Relaxed yt-dlp format selector (`-f bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best`) without horizontal `-S res:1080` constraints.
+## Media Extraction & Bulletproof Fallback Engine (v0.6.3 — Built on Proven v0.5.0 Core)
+- **Android 10 (API 29) through Android 16 (API 36) Universal Compatibility**:
+  - `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36`, `isMinifyEnabled = false` (zero R8 reflection crashes on `youtubedl-android`/`FFmpeg`/JS bridges), `useLegacyPackaging = true`, and Android 15/16 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`).
+  - Optional `-IncludeArmv7` flag in `build-apk.ps1` for legacy 32-bit `armeabi-v7a` Android 10 devices alongside default `arm64-v8a`.
+  - Android 10–16 Scoped Storage support: SAF primary (256 KB buffered stream) + `MediaStore.Downloads` fallback on API 29+ (eliminating `EACCES`), `MediaScannerConnection.scanFile` (no `FileUriExposedException`), and `requestLegacyExternalStorage="true"` for Android 10.
+  - Android 12–16 Foreground Service safety (`DownloadService.kt`): starts once per batch, updates directly via throttled `NotificationManager.notify()`, stops only when entire queue drains, requests `POST_NOTIFICATIONS` at runtime on API 33+, and implements `onTimeout(startId, fgsType)` for Android 15/16 `dataSync` safety.
+  - Android 10–16 Edge-to-Edge (`MainActivity.kt`): `enableEdgeToEdge(SystemBarStyle.dark(...))` with `systemBars() | displayCutout() | ime()` insets and `WindowInsetsControllerCompat`.
+- **Download Speed & Low-RAM Architecture**:
+  - Independent async init for FFmpeg (~300ms) vs YoutubeDL so Spotify, TikTok, Twitter/X, Twitch, and Direct downloads start immediately without waiting for Python extraction.
+  - Direct-API-first routing on Android for TikTok (TikWM), Twitter/X (FxTwitter/VxTwitter), Spotify (SpotSaver + `yt-dlp ytsearch1` fallback), Twitch (GQL + 4-worker parallel HLS segment downloader), and Direct Media (128 KB buffered HTTP) — avoiding 80–150 MB Python/yt-dlp RAM overhead whenever possible.
+  - Accelerated yt-dlp flags: `--concurrent-fragments 4` (Android) / `8` (Desktop), `--http-chunk-size 10M`, `--buffer-size 64K`, `--no-mtime`, H.264/AAC MP4 preference for universal Android 10–16 Gallery playback.
+  - Bounded FIFO queue dispatcher (`maxConcurrent = 2` network I/O, `heavyProcessSemaphore = 1` for native FFmpeg/yt-dlp peak RAM protection), `try/finally { conn.disconnect() }` on every HTTP socket, 20-line circular ring buffer in `runFFmpeg()`, 400ms JS event throttling, `WeakReference<WebView>`, debounced `localStorage` persistence, capped 200-item history, and paginated UI lists (`Pagination.tsx`, `loading="lazy" decoding="async"`).
+  - Shared pooled `OnceLock<reqwest::Client>` in Rust backend.
+- **Guaranteed MP3 Cover Artwork & Metadata Embedding**:
+  - Passes `thumbnail`, `title`, `author`, and `album` across all converters on Frontend, Android, and Desktop Rust.
+  - Concurrent cover art fetching with deterministic fallbacks (YouTube `i.ytimg.com`, Spotify oEmbed, TikWM cover, FxTwitter/VxTwitter poster, Twitch thumbnail).
+  - Universal FFmpeg ID3v2.3 APIC front-cover embedding normalizes any input image (WebP/PNG/AVIF/JPEG) to <=600x600 baseline JPEG (`mjpeg`, `yuvj420p`, `-disposition:v:0 attached_pic`, `Cover (front)`) with graceful text-only fallback.
+- **Multi-Song & Multi-Content Batch Downloading**:
+  - Multi-Link Batch Mode in `ConverterView.tsx` supports pasting multiple URLs across any converter (YouTube, Spotify, TikTok, Twitter/X, Twitch, Direct) plus 1-tap native clipboard paste (`ClipboardAccess.kt` / `arboard`).
+  - Queue controls: `Cancel All` in `DownloadsView.tsx`, `Retry Failed` in `HistoryView.tsx`, and batch progress counters (`(3/15)`) in Android foreground notifications.
+- **Expanded Converter Coverage**:
+  - YouTube: `watch?v=`, `youtu.be/`, `shorts/`, `embed/`, `live/`, `v/`, `music.youtube.com`.
+  - Spotify: `open.spotify.com/(intl-xx/)?(track|album|playlist|episode)/`, `spotify:` URIs, SpotSaver + `yt-dlp ytsearch1` fallback.
+  - TikTok: `/video/`, `/photo/`, `/t/`, `vm.tiktok.com`, `vt.tiktok.com`, `m.tiktok.com/v/`.
+  - Twitter/X: `x.com`, `twitter.com`, `mobile.x.com`, `mobile.twitter.com`, `fxtwitter.com`, `vxtwitter.com`, `t.co` with quality-aware bitrate selection.
+  - Twitch: universal VOD/Clip URLs, 4-worker parallel HLS downloader, clip quality selection.
+  - Direct Media: `.mp4`, `.mp3`, `.m4a`, `.webm`, `.wav`, `.flac`, `.ogg`, `.aac`, `.opus`, `.mkv`, `.mov`.
+- **Native Resolution Extraction**: Preserves exact native dimensions and aspect ratios for portrait and vertical videos.
 - **Storage Directory Dialog**: Tauri v2 capability permissions (`dialog:allow-open`, `dialog:allow-save`) enabled in `default.json` with native folder picker (`tauri_plugin_dialog::DialogExt`) implemented in `select_download_directory` for desktop, alongside SAF directory picker for Android.
 - **Spotify Metadata & Unicode Tagging**:
   - Waterfall prioritization parses Spotify embed HTML (`__NEXT_DATA__`, `<title>` tags `Song - song and lyrics by Artist`, `og:description`) before oEmbed.

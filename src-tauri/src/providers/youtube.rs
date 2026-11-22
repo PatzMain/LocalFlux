@@ -5,7 +5,7 @@ use serde_json::Value;
 
 pub fn is_youtube_url(url: &str) -> bool {
     let re = Regex::new(
-        r"^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?v=|shorts/|embed/)|youtu\.be/)[a-zA-Z0-9_-]+",
+        r"^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?.*v=|shorts/|embed/|live/|v/)|youtu\.be/)[a-zA-Z0-9_-]+",
     )
     .unwrap();
     re.is_match(url.trim())
@@ -20,15 +20,15 @@ pub fn normalize_youtube_url(url: &str) -> Result<String, AppError> {
     }
 
     // Extract video ID safely
-    let re_watch = Regex::new(r"v=([a-zA-Z0-9_-]{11})").unwrap();
+    let re_watch = Regex::new(r"[?&]v=([a-zA-Z0-9_-]{11})").unwrap();
     let re_short = Regex::new(r"youtu\.be/([a-zA-Z0-9_-]{11})").unwrap();
-    let re_shorts = Regex::new(r"shorts/([a-zA-Z0-9_-]{11})").unwrap();
+    let re_path = Regex::new(r"(?:shorts|embed|live|v)/([a-zA-Z0-9_-]{11})").unwrap();
 
     let id = if let Some(caps) = re_watch.captures(trimmed) {
         caps.get(1).map(|m| m.as_str())
     } else if let Some(caps) = re_short.captures(trimmed) {
         caps.get(1).map(|m| m.as_str())
-    } else if let Some(caps) = re_shorts.captures(trimmed) {
+    } else if let Some(caps) = re_path.captures(trimmed) {
         caps.get(1).map(|m| m.as_str())
     } else {
         None
@@ -137,6 +137,17 @@ pub fn build_ytdlp_download_args<'a>(
         "--no-playlist",
         "--no-warnings",
         "--newline",
+        "--no-mtime",
+        "--concurrent-fragments",
+        "8",
+        "--http-chunk-size",
+        "10M",
+        "--buffer-size",
+        "64K",
+        "--retries",
+        "3",
+        "--fragment-retries",
+        "3",
         "-o",
         output_template,
         "--ffmpeg-location",
@@ -148,6 +159,10 @@ pub fn build_ytdlp_download_args<'a>(
             args.push("-x");
             args.push("--audio-format");
             args.push("mp3");
+            args.push("--embed-thumbnail");
+            args.push("--embed-metadata");
+            args.push("--convert-thumbnails");
+            args.push("jpg");
             args.push("--no-abort-on-error");
             match quality {
                 RequestedQuality::Best | RequestedQuality::High => {
@@ -176,34 +191,34 @@ pub fn build_ytdlp_download_args<'a>(
 
             if is_social {
                 args.push("-S");
-                args.push("ext:mp4:m4a");
+                args.push("vcodec:h264,ext:mp4:m4a");
                 args.push("-f");
-                args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                args.push("bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
             } else {
                 match quality {
                     RequestedQuality::Best => {
                         args.push("-S");
-                        args.push("ext:mp4:m4a");
+                        args.push("vcodec:h264,ext:mp4:m4a");
                         args.push("-f");
-                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                        args.push("bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                     }
                     RequestedQuality::High => {
                         args.push("-S");
-                        args.push("res:1080,ext:mp4:m4a");
+                        args.push("res:1080,vcodec:h264,ext:mp4:m4a");
                         args.push("-f");
-                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                        args.push("bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                     }
                     RequestedQuality::Medium => {
                         args.push("-S");
-                        args.push("res:720,ext:mp4:m4a");
+                        args.push("res:720,vcodec:h264,ext:mp4:m4a");
                         args.push("-f");
-                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                        args.push("bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                     }
                     RequestedQuality::Low => {
                         args.push("-S");
-                        args.push("res:480,ext:mp4:m4a");
+                        args.push("res:480,vcodec:h264,ext:mp4:m4a");
                         args.push("-f");
-                        args.push("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
+                        args.push("bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b/best");
                     }
                 }
             }

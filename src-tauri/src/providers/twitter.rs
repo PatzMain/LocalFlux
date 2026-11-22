@@ -10,14 +10,14 @@ pub fn is_twitter_url(url: &str) -> bool {
         return false;
     }
 
-    // 1. Status URL on twitter.com, x.com, mobile.twitter.com
+    // 1. Status URL on twitter.com, x.com, mobile.twitter.com, mobile.x.com, fxtwitter.com, vxtwitter.com
     let status_re = Regex::new(
-        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com))/(?:[^/?#]+/)+status(?:es)?/\d{5,25}"
+        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:[^/?#]+/)+status(?:es)?/\d{5,25}"
     ).unwrap();
 
     // 2. Direct status URL without username (/status/123 or /i/web/status/123)
     let direct_status_re = Regex::new(
-        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com))/(?:i/web/)?status(?:es)?/\d{5,25}"
+        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:i/web/)?status(?:es)?/\d{5,25}"
     ).unwrap();
 
     // 3. Shortened link on t.co

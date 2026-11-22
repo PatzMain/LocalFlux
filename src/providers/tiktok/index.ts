@@ -15,8 +15,8 @@ export function extractTikTokVideoId(urlStr: string): string | null {
   const trimmed = urlStr.trim();
   if (!trimmed) return null;
 
-  // /video/<id> or /t/<id-numeric>
-  const videoMatch = trimmed.match(/\/(?:video|t)\/(\d{5,25})/);
+  // /video/<id>, /photo/<id>, or /t/<id-numeric>
+  const videoMatch = trimmed.match(/\/(?:video|photo|t)\/(\d{5,25})/);
   if (videoMatch && videoMatch[1]) return videoMatch[1];
 
   // m.tiktok.com/v/<id>.html or /v/<id>
@@ -44,8 +44,8 @@ export function isTikTokVideoUrl(urlStr: string): boolean {
     return true;
   }
 
-  // Direct video paths
-  return /\/(?:video|v)\/\d{5,25}/i.test(trimmed);
+  // Direct video/photo paths
+  return /\/(?:video|photo|v)\/\d{5,25}/i.test(trimmed);
 }
 
 /**

@@ -15,7 +15,11 @@ export class DirectMediaProvider implements MediaProvider {
       pathname.endsWith(".webm") ||
       pathname.endsWith(".wav") ||
       pathname.endsWith(".flac") ||
-      pathname.endsWith(".ogg")
+      pathname.endsWith(".ogg") ||
+      pathname.endsWith(".aac") ||
+      pathname.endsWith(".opus") ||
+      pathname.endsWith(".mkv") ||
+      pathname.endsWith(".mov")
     );
   }
 

@@ -34,15 +34,15 @@ pub fn is_tiktok_video_url(url: &str) -> bool {
         return true;
     }
 
-    // 3. Direct video paths: /video/<id>, /t/<id>, or mobile /v/<id>.html
-    let video_re = Regex::new(r"/(?:video|v|t)/(\d{5,25})").unwrap();
+    // 3. Direct video/photo paths: /video/<id>, /photo/<id>, /t/<id>, or mobile /v/<id>.html
+    let video_re = Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap();
     video_re.is_match(trimmed)
 }
 
 /// Extracts numeric video ID from supported TikTok video URLs.
 pub fn extract_video_id(url: &str) -> Option<String> {
     let trimmed = url.trim();
-    let re = Regex::new(r"/(?:video|v|t)/(\d{5,25})").unwrap();
+    let re = Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap();
     re.captures(trimmed).and_then(|caps| {
         caps.get(1).map(|m| m.as_str().to_string())
     })

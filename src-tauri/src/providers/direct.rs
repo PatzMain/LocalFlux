@@ -3,7 +3,7 @@ use crate::media::formats::{FormatInfo, MediaInfo};
 use regex::Regex;
 
 pub fn is_direct_media_url(url: &str) -> bool {
-    let re = Regex::new(r"^https?://[^\s/$.?#].[^\s]*\.(mp4|mp3|m4a|webm|ogg|wav|flac|aac)(\?.*)?$").unwrap();
+    let re = Regex::new(r"(?i)^https?://[^\s/$.?#].[^\s]*\.(mp4|mp3|m4a|webm|ogg|wav|flac|aac|opus|mkv|mov)(\?.*)?$").unwrap();
     re.is_match(url.trim())
 }
 

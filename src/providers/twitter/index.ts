@@ -170,6 +170,9 @@ export class TwitterXProvider implements MediaProvider {
       host === "mobile.twitter.com" ||
       host === "x.com" ||
       host === "www.x.com" ||
+      host === "mobile.x.com" ||
+      host === "fxtwitter.com" ||
+      host === "vxtwitter.com" ||
       host === "t.co"
     );
   }

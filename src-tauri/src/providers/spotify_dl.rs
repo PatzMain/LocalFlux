@@ -1,8 +1,26 @@
 use crate::errors::{AppError, AppErrorCode};
 use crate::process::cancellation::CancellationToken;
 use std::path::Path;
+use std::sync::OnceLock;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
+
+/// Shared pooled HTTP client to reuse TLS sessions and reduce RAM footprint across batches.
+fn shared_http_client() -> Result<&'static reqwest::Client, AppError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(120))
+            .pool_max_idle_per_host(4)
+            .build()
+            .map_err(|e| format!("Failed to create shared HTTP client: {e}"))
+    });
+    res.as_ref()
+        .map_err(|e| AppError::new(AppErrorCode::DownloadFailed, e.clone()))
+}
 
 /// Resolves a Spotify track to a direct MP3 audio stream URL without using yt-dlp.
 /// Uses SpotSaver API with multi-engine fallback.
@@ -21,10 +39,7 @@ pub async fn resolve_spotify_mp3_download_url(
         ));
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| AppError::new(AppErrorCode::DownloadFailed, format!("Failed to create HTTP client: {e}")))?;
+    let client = shared_http_client()?;
 
     // Step 1: Query SpotSaver get-id
     let get_id_payload = serde_json::json!({
@@ -131,10 +146,7 @@ pub async fn download_spotify_stream<F>(
 where
     F: Fn(f32, String, String, u64, u64) + Send + Sync + 'static,
 {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(|e| AppError::new(AppErrorCode::DownloadFailed, format!("HTTP client error: {e}")))?;
+    let client = shared_http_client()?;
 
     let mut res = client
         .get(stream_url)
@@ -234,7 +246,59 @@ where
     Ok(())
 }
 
-/// Applies verified ID3 metadata to the downloaded MP3 using local FFmpeg.
+/// Downloads cover artwork image from URL to a scratch path with bounded size guard.
+pub async fn download_cover_image(
+    image_url: &str,
+    scratch_path: &Path,
+) -> Result<(), AppError> {
+    let client = shared_http_client()?;
+    let resp = client
+        .get(image_url)
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        )
+        .send()
+        .await
+        .map_err(|e| {
+            AppError::new(
+                AppErrorCode::DownloadFailed,
+                format!("Failed to download cover image: {e}"),
+            )
+        })?;
+
+    if !resp.status().is_success() {
+        return Err(AppError::new(
+            AppErrorCode::DownloadFailed,
+            format!("Cover image download status: {}", resp.status()),
+        ));
+    }
+
+    let bytes = resp.bytes().await.map_err(|e| {
+        AppError::new(
+            AppErrorCode::DownloadFailed,
+            format!("Failed to read cover image bytes: {e}"),
+        )
+    })?;
+
+    if bytes.len() < 128 || bytes.len() > MAX_COVER_BYTES {
+        return Err(AppError::new(
+            AppErrorCode::DownloadFailed,
+            "Cover image size out of safe bounds",
+        ));
+    }
+
+    tokio::fs::write(scratch_path, &bytes).await.map_err(|e| {
+        AppError::new(
+            AppErrorCode::ConversionFailed,
+            format!("Failed to write cover image: {e}"),
+        )
+    })?;
+
+    Ok(())
+}
+
+/// Applies verified UTF-8 ID3v2.3 metadata and normalized baseline-JPEG APIC cover artwork to MP3.
 pub async fn tag_spotify_mp3(
     ffmpeg_bin: &str,
     input_file: &Path,
@@ -242,53 +306,96 @@ pub async fn tag_spotify_mp3(
     title: Option<&str>,
     artist: Option<&str>,
     album: Option<&str>,
+    cover_image_path: Option<&Path>,
 ) -> Result<(), AppError> {
-    let mut cmd = Command::new(ffmpeg_bin);
-    cmd.arg("-y")
-        .arg("-i")
-        .arg(input_file)
-        .arg("-codec")
-        .arg("copy")
-        .arg("-id3v2_version")
-        .arg("3");
+    let has_cover = cover_image_path
+        .map(|p| {
+            p.exists()
+                && std::fs::metadata(p)
+                    .map(|m| m.len() > 128)
+                    .unwrap_or(false)
+        })
+        .unwrap_or(false);
 
-    if let Some(t) = title {
-        if !t.trim().is_empty() {
-            cmd.arg("-metadata").arg(format!("title={}", t.trim()));
+    let run_tag = |with_cover: bool| {
+        let mut cmd = Command::new(ffmpeg_bin);
+        cmd.arg("-y").arg("-i").arg(input_file);
+
+        if with_cover {
+            if let Some(cover) = cover_image_path {
+                cmd.arg("-i").arg(cover);
+                cmd.arg("-map").arg("0:a:0").arg("-map").arg("1:v:0");
+                cmd.arg("-c:a").arg("copy");
+                cmd.arg("-c:v").arg("mjpeg");
+                cmd.arg("-vf").arg("scale='min(600,iw)':'min(600,ih)':force_original_aspect_ratio=decrease");
+                cmd.arg("-pix_fmt").arg("yuvj420p");
+                cmd.arg("-q:v").arg("3");
+                cmd.arg("-disposition:v:0").arg("attached_pic");
+                cmd.arg("-metadata:s:v").arg("title=Album cover");
+                cmd.arg("-metadata:s:v").arg("comment=Cover (front)");
+            }
+        } else {
+            cmd.arg("-c:a").arg("copy");
+        }
+
+        cmd.arg("-id3v2_version").arg("3");
+        cmd.arg("-write_id3v1").arg("1");
+
+        if let Some(t) = title {
+            if !t.trim().is_empty() {
+                cmd.arg("-metadata").arg(format!("title={}", t.trim()));
+            }
+        }
+        if let Some(a) = artist {
+            let trimmed = a.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("spotify") {
+                cmd.arg("-metadata").arg(format!("artist={trimmed}"));
+            }
+        }
+        if let Some(alb) = album {
+            if !alb.trim().is_empty() {
+                cmd.arg("-metadata").arg(format!("album={}", alb.trim()));
+            }
+        }
+
+        cmd.arg(output_file);
+        cmd
+    };
+
+    let mut tagged_ok = false;
+    if has_cover {
+        if let Ok(output) = run_tag(true).output().await {
+            if output.status.success() {
+                tagged_ok = true;
+            } else {
+                log::warn!(
+                    "FFmpeg cover artwork embed failed, retrying text-only ID3v2.3 tags: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
         }
     }
-    if let Some(a) = artist {
-        if !a.trim().is_empty() {
-            cmd.arg("-metadata").arg(format!("artist={}", a.trim()));
-        }
-    }
-    if let Some(alb) = album {
-        if !alb.trim().is_empty() {
-            cmd.arg("-metadata").arg(format!("album={}", alb.trim()));
-        }
-    }
 
-    cmd.arg(output_file);
-
-    let output = cmd.output().await.map_err(|e| {
-        AppError::new(
-            AppErrorCode::ConversionFailed,
-            format!("Failed to execute FFmpeg for tagging: {e}"),
-        )
-    })?;
-
-    if !output.status.success() {
-        log::warn!(
-            "FFmpeg tagging failed, keeping raw audio stream: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        // Fallback: copy raw input to output
-        std::fs::copy(input_file, output_file).map_err(|e| {
+    if !tagged_ok {
+        let output = run_tag(false).output().await.map_err(|e| {
             AppError::new(
                 AppErrorCode::ConversionFailed,
-                format!("Failed to finalize MP3 output: {e}"),
+                format!("Failed to execute FFmpeg for tagging: {e}"),
             )
         })?;
+
+        if !output.status.success() {
+            log::warn!(
+                "FFmpeg tagging failed, keeping raw audio stream: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            std::fs::copy(input_file, output_file).map_err(|e| {
+                AppError::new(
+                    AppErrorCode::ConversionFailed,
+                    format!("Failed to finalize MP3 output: {e}"),
+                )
+            })?;
+        }
     }
 
     let meta = std::fs::metadata(output_file).map_err(|e| {

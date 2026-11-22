@@ -196,6 +196,7 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
           title: req.title,
           author: req.author,
           album: req.album,
+          thumbnail: req.thumbnail,
           keep_partial: req.keep_partial ?? true,
         });
         const resStr = bridge.startDownloadWithMeta
@@ -249,6 +250,29 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
       } catch (e) {
         console.error("[IPC] Android DownloaderBridge cancelDownload failed:", e);
       }
+    }
+
+    if (cmd === "cancel_all_downloads") {
+      try {
+        if (typeof bridge.cancelAllDownloads === "function") {
+          return Boolean(bridge.cancelAllDownloads()) as T;
+        }
+      } catch (e) {
+        console.error("[IPC] Android DownloaderBridge cancelAllDownloads failed:", e);
+      }
+      return false as T;
+    }
+
+    if (cmd === "read_clipboard") {
+      try {
+        if (typeof bridge.readClipboard === "function") {
+          const parsed = JSON.parse(bridge.readClipboard());
+          return (parsed?.text || "") as T;
+        }
+      } catch (e) {
+        console.error("[IPC] Android DownloaderBridge readClipboard failed:", e);
+      }
+      return "" as T;
     }
 
     if (cmd === "get_system_info") {

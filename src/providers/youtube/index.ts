@@ -18,9 +18,9 @@ export function extractYouTubeVideoId(urlStr: string): string | null {
   const shortsMatch = trimmed.match(/shorts\/([a-zA-Z0-9_-]{11})/);
   if (shortsMatch && shortsMatch[1]) return shortsMatch[1];
 
-  // 4. Check embed/<id>
-  const embedMatch = trimmed.match(/embed\/([a-zA-Z0-9_-]{11})/);
-  if (embedMatch && embedMatch[1]) return embedMatch[1];
+  // 4. Check embed/<id>, live/<id>, or v/<id>
+  const pathMatch = trimmed.match(/(?:embed|live|v)\/([a-zA-Z0-9_-]{11})/);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
 
   return null;
 }

@@ -12,14 +12,14 @@ pub enum SpotifyType {
 
 pub fn is_spotify_url(url: &str) -> bool {
     let trimmed = url.trim();
-    let re_http = Regex::new(r"^(https?://)?(open\.)?spotify\.com/(track|album|playlist|episode)/[a-zA-Z0-9]+").unwrap();
+    let re_http = Regex::new(r"^(https?://)?(open\.)?spotify\.com/(?:intl-[a-zA-Z-]+/)?(track|album|playlist|episode)/[a-zA-Z0-9]+").unwrap();
     let re_uri = Regex::new(r"^spotify:(track|album|playlist|episode):[a-zA-Z0-9]+").unwrap();
     re_http.is_match(trimmed) || re_uri.is_match(trimmed)
 }
 
 pub fn parse_spotify_url(url: &str) -> Result<(SpotifyType, String), AppError> {
     let trimmed = url.trim();
-    let re_http = Regex::new(r"(?:open\.)?spotify\.com/(track|album|playlist|episode)/([a-zA-Z0-9]+)").unwrap();
+    let re_http = Regex::new(r"(?:open\.)?spotify\.com/(?:intl-[a-zA-Z-]+/)?(track|album|playlist|episode)/([a-zA-Z0-9]+)").unwrap();
     let re_uri = Regex::new(r"spotify:(track|album|playlist|episode):([a-zA-Z0-9]+)").unwrap();
 
     let caps = re_http.captures(trimmed).or_else(|| re_uri.captures(trimmed));

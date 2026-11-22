@@ -9,9 +9,9 @@ export function parseSpotifyUrl(urlStr: string): ParsedSpotifyUrl | null {
   const trimmed = urlStr.trim();
   if (!trimmed) return null;
 
-  // Match: open.spotify.com/(track|album|playlist|episode)/<id>
+  // Match: open.spotify.com/(intl-xx/)?(track|album|playlist|episode)/<id>
   const match = trimmed.match(
-    /(?:https?:\/\/)?(?:open\.)?spotify\.com\/(track|album|playlist|episode)\/([a-zA-Z0-9]+)/i
+    /(?:https?:\/\/)?(?:open\.)?spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(track|album|playlist|episode)\/([a-zA-Z0-9]+)/i
   );
   if (match && match[1] && match[2]) {
     return {
