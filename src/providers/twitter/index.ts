@@ -71,7 +71,7 @@ function getSyndicationToken(id: string): string {
  */
 async function fetchTwitterSyndication(
   statusId: string,
-  timeoutMs = 6000
+  timeoutMs = 2500
 ): Promise<{ title: string; author?: string; thumbnail?: string; resolution?: string; duration?: number } | null> {
   try {
     const controller = new AbortController();
@@ -130,7 +130,7 @@ async function fetchTwitterSyndication(
  */
 async function fetchTwitterOEmbed(
   statusUrl: string,
-  timeoutMs = 6000
+  timeoutMs = 2000
 ): Promise<{ title: string; author: string; thumbnail?: string } | null> {
   try {
     const controller = new AbortController();

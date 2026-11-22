@@ -80,7 +80,7 @@ class DownloaderBridge(
 
         // Shared process-wide queue & workers so batch downloads survive cleanly
         private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val mainHandler = Handler(Looper.getMainLooper())
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
         private val initStarted = AtomicBoolean(false)
 
         @Volatile
@@ -280,15 +280,14 @@ class DownloaderBridge(
         internal fun sanitizeFilename(name: String, maxLen: Int = 100): String {
             val clean = name.replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), "_")
                 .trim()
-                .trimStart('.', '_')
                 .replace(Regex("""_+"""), "_")
             val dotIdx = clean.lastIndexOf('.')
-            if (dotIdx > 0) {
-                val base = clean.substring(0, dotIdx).take(maxLen)
+            if (dotIdx >= 0 && dotIdx < clean.length - 1) {
+                val base = clean.substring(0, dotIdx).trimStart('.', '_').take(maxLen).trimEnd('_', '.', ' ')
                 val ext = clean.substring(dotIdx)
                 return if (base.isEmpty()) "media$ext" else "$base$ext"
             }
-            return clean.take(maxLen).ifEmpty { "media" }
+            return clean.trimStart('.', '_').take(maxLen).trimEnd('_', '.', ' ').ifEmpty { "media" }
         }
     }
 

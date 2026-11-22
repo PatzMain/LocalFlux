@@ -10,6 +10,7 @@ import { useDownloadStore, MAX_HISTORY_ITEMS } from "../../stores/downloadStore"
 
 describe("v0.5.0 Upgrade: Converters, Cover Art IPC, Multi-Link Batch & RAM Caps", () => {
   beforeEach(() => {
+    (globalThis as any).window = globalThis;
     delete (window as any).DownloaderBridge;
     useDownloadStore.setState({ activeJobs: [], history: [], loading: false, error: null });
   });

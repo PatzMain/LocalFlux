@@ -65,7 +65,7 @@ export function normalizeTikTokUrl(urlStr: string): string {
  */
 async function fetchTikTokTikWM(
   videoUrl: string,
-  timeoutMs = 7000
+  timeoutMs = 3000
 ): Promise<{
   title: string;
   author?: string;
@@ -130,7 +130,7 @@ async function fetchTikTokTikWM(
  */
 async function fetchTikTokOEmbed(
   videoUrl: string,
-  timeoutMs = 6000
+  timeoutMs = 2500
 ): Promise<{ title: string; author: string; thumbnail?: string } | null> {
   try {
     const controller = new AbortController();

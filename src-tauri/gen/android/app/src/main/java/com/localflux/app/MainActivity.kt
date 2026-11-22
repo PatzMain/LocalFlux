@@ -91,9 +91,7 @@ class MainActivity : TauriActivity() {
     configureSystemBars()
 
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, insets ->
-      val types = WindowInsetsCompat.Type.systemBars() or
-        WindowInsetsCompat.Type.displayCutout() or
-        WindowInsetsCompat.Type.ime()
+      val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
       val bars = insets.getInsets(types)
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.Builder(insets)
