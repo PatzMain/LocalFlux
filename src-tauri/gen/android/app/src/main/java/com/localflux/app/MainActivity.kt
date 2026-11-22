@@ -1,16 +1,20 @@
 package com.localflux.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlinx.coroutines.launch
 
 class MainActivity : TauriActivity() {
   companion object {
@@ -28,6 +32,12 @@ class MainActivity : TauriActivity() {
 
   private var safBridge: SafBridge? = null
   private var downloaderBridge: DownloaderBridge? = null
+
+  private val notificationPermissionLauncher = registerForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { _ ->
+    // Downloads continue cleanly regardless of notification grant status
+  }
 
   private val openDocumentTreeLauncher = registerForActivityResult(
     ActivityResultContracts.OpenDocumentTree()
@@ -52,60 +62,62 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    // Full Android 10 (API 29) through Android 16 (API 36) edge-to-edge compliance
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+    )
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       window.attributes.layoutInDisplayCutoutMode =
-        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
     }
-    window.statusBarColor = android.graphics.Color.BLACK
-    window.navigationBarColor = android.graphics.Color.BLACK
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      @Suppress("DEPRECATION")
+      window.statusBarColor = Color.parseColor("#030712")
+      @Suppress("DEPRECATION")
+      window.navigationBarColor = Color.parseColor("#030712")
+    }
 
     WindowCompat.setDecorFitsSystemWindows(window, false)
 
     super.onCreate(savedInstanceState)
+    window.decorView.setBackgroundColor(Color.parseColor("#030712"))
     configureSystemBars()
 
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, insets ->
-      val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      val types = WindowInsetsCompat.Type.systemBars() or
+        WindowInsetsCompat.Type.displayCutout() or
+        WindowInsetsCompat.Type.ime()
       val bars = insets.getInsets(types)
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.Builder(insets)
         .setInsets(types, androidx.core.graphics.Insets.NONE)
         .build()
     }
+
+    // Request POST_NOTIFICATIONS runtime permission on Android 13+ (API 33+)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        try {
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: Throwable) {}
+      }
+    }
+
     try {
       startService(Intent(this, MediaCleanupSentinelService::class.java))
     } catch (e: Throwable) {
-      android.util.Log.w("LocalFlux", "Failed to start MediaCleanupSentinelService", e)
+      android.util.Log.w("LocalFlux", "MediaCleanupSentinelService deferred: ${e.message}")
     }
 
-    // Asynchronous non-blocking engine extraction & initialization on Dispatchers.IO
-    DownloaderBridge.markInitializing()
-    val appContext = applicationContext
-    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-      try {
-        android.util.Log.i("LocalFlux", "Starting background engine initialization (yt-dlp & FFmpeg)...")
-        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(appContext)
-        com.yausername.ffmpeg.FFmpeg.getInstance().init(appContext)
-        DownloaderBridge.markReady()
-        android.util.Log.i("LocalFlux", "Engine initialization completed successfully.")
-
-        // Background yt-dlp update check only after successful init
-        try {
-          com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(
-            appContext,
-            com.yausername.youtubedl_android.YoutubeDL.UpdateChannel._STABLE
-          )
-        } catch (updateEx: Throwable) {
-          android.util.Log.w("LocalFlux", "Background yt-dlp update check skipped or failed", updateEx)
-        }
-      } catch (t: Throwable) {
-        val errMsg = t.message ?: t.toString()
-        android.util.Log.e("LocalFlux", "Failed to initialize YoutubeDL / FFmpeg engine: $errMsg", t)
-        DownloaderBridge.markFailed(errMsg)
-      }
-    }
+    // Independent non-blocking FFmpeg & YoutubeDL initialization + stale scratch cache sweep
+    DownloaderBridge.initEnginesAsync(applicationContext)
   }
 
   override fun onWebViewCreate(webView: android.webkit.WebView) {
@@ -116,7 +128,7 @@ class MainActivity : TauriActivity() {
       webView.addJavascriptInterface(bridge, "SafBridge")
       webView.addJavascriptInterface(bridge, "AndroidSaf")
 
-      val dlBridge = DownloaderBridge(this, webView)
+      val dlBridge = DownloaderBridge(applicationContext, webView)
       downloaderBridge = dlBridge
       webView.addJavascriptInterface(dlBridge, "DownloaderBridge")
     } catch (t: Throwable) {
@@ -129,9 +141,19 @@ class MainActivity : TauriActivity() {
       try {
         openDocumentTreeLauncher.launch(null)
       } catch (e: Exception) {
-        android.util.Log.e("LocalFlux", "Failed to launch OpenDocumentTree launcher", e)
-        safBridge?.onDirectorySelectionCancelled("Failed to launch folder picker: ${e.message}")
+        android.util.Log.e("LocalFlux", "Failed to launch SAF OpenDocumentTree", e)
+        safBridge?.onDirectorySelectionCancelled(e.message ?: "Unable to open folder picker")
       }
+    }
+  }
+
+  private fun configureSystemBars() {
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.isAppearanceLightStatusBars = false
+    controller.isAppearanceLightNavigationBars = false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+      window.isStatusBarContrastEnforced = false
     }
   }
 
@@ -147,15 +169,11 @@ class MainActivity : TauriActivity() {
     configureSystemBars()
   }
 
-  private fun configureSystemBars() {
-    WindowCompat.getInsetsController(window, window.decorView).let { controller ->
-      controller.show(WindowInsetsCompat.Type.systemBars())
-      controller.isAppearanceLightStatusBars = false
-      controller.isAppearanceLightNavigationBars = false
-    }
-  }
-
   override fun onDestroy() {
+    downloaderBridge?.detach()
+    downloaderBridge = null
+    safBridge?.detach()
+    safBridge = null
     try {
       nativeEmergencyCleanup()
     } catch (e: Throwable) {

@@ -1,11 +1,12 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$SkipFrontend,
     [switch]$SkipRust,
     [switch]$SkipSign,
     [switch]$Publish,
     [switch]$CheckType,
-    [switch]$ForceRust
+    [switch]$ForceRust,
+    [switch]$IncludeArmv7
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,7 +83,16 @@ $env:CC_aarch64_linux_android = "$ndkBin\aarch64-linux-android24-clang.cmd"
 $env:CXX_aarch64_linux_android = "$ndkBin\aarch64-linux-android24-clang++.cmd"
 $env:AR_aarch64_linux_android = "$ndkBin\llvm-ar.exe"
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "$ndkBin\aarch64-linux-android24-clang.cmd"
-$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-fuse-ld=lld"
+# Android 15/16 16KB page size alignment + LLD linker acceleration
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,-z,max-page-size=16384"
+
+if ($IncludeArmv7) {
+    $env:CC_armv7_linux_androideabi = "$ndkBin\armv7a-linux-androideabi24-clang.cmd"
+    $env:CXX_armv7_linux_androideabi = "$ndkBin\armv7a-linux-androideabi24-clang++.cmd"
+    $env:AR_armv7_linux_androideabi = "$ndkBin\llvm-ar.exe"
+    $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = "$ndkBin\armv7a-linux-androideabi24-clang.cmd"
+    $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS = "-C link-arg=-fuse-ld=lld"
+}
 
 $root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 
@@ -172,6 +182,19 @@ if (-not $SkipRust) {
         New-Item -ItemType Directory -Force -Path $jniDest | Out-Null
     }
     Copy-Item -Force $soSource "$jniDest\liblocalflux_lib.so"
+
+    if ($IncludeArmv7) {
+        Set-Location "$root\src-tauri"
+        Invoke-NativeCommand "[2b/4] Compiling Rust Native Library for Android (armv7 32-bit)..." {
+            cargo build --package localflux --target armv7-linux-androideabi --features "custom-protocol" --lib --release
+        }
+        $soArmv7 = "$root\src-tauri\target\armv7-linux-androideabi\release\liblocalflux_lib.so"
+        $jniDestArmv7 = "$root\src-tauri\gen\android\app\src\main\jniLibs\armeabi-v7a"
+        if (-not (Test-Path $jniDestArmv7)) {
+            New-Item -ItemType Directory -Force -Path $jniDestArmv7 | Out-Null
+        }
+        Copy-Item -Force $soArmv7 "$jniDestArmv7\liblocalflux_lib.so"
+    }
 } else {
     Write-Host "`n[2/4] Skipping Rust compilation (-SkipRust active)" -ForegroundColor DarkGray
 }
@@ -219,8 +242,23 @@ if (Test-Path $tauriSettingsFile) {
 
 # 3. Assemble Android Release APK via Gradle with build cache & parallel workers
 Set-Location "$root\src-tauri\gen\android"
-Invoke-NativeCommand "[3/4] Packaging Signed Android Release APK with Gradle..." {
-    .\gradlew.bat :app:assembleRelease --build-cache --parallel --daemon "-PversionName=$version" "-PversionCode=$versionCode" -x lintVitalRelease -x lintVitalAnalyzeRelease -x checkReleaseDuplicateClasses -x checkReleaseAarMetadata
+$gradleArgs = @(
+    ":app:assembleRelease",
+    "--build-cache",
+    "--parallel",
+    "--daemon",
+    "-PversionName=$version",
+    "-PversionCode=$versionCode",
+    "-x", "lintVitalRelease",
+    "-x", "lintVitalAnalyzeRelease",
+    "-x", "checkReleaseDuplicateClasses",
+    "-x", "checkReleaseAarMetadata"
+)
+if ($SkipSign) { $gradleArgs += "-PunsignedRelease=true" }
+if ($IncludeArmv7) { $gradleArgs += "-PincludeArmv7=true" }
+
+Invoke-NativeCommand "[3/4] Packaging Android Release APK with Gradle..." {
+    & .\gradlew.bat @gradleArgs
 }
 
 # Copy output to dist-apk
@@ -234,6 +272,7 @@ $releaseApk = "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-rel
 if (-not (Test-Path $releaseApk)) {
     # Fallback checks across possible Gradle artifact output locations
     $candidates = @(
+        "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-release-unsigned.apk",
         "$root\src-tauri\gen\android\app\build\outputs\apk\arm64\release\app-arm64-release.apk",
         "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-arm64-release.apk",
         "$root\src-tauri\gen\android\app\build\outputs\apk\release\app-arm64-v8a-release.apk"

@@ -19,7 +19,12 @@ app/build/
 
 # Release pipeline & local cache
 .cache/
+# Android signing & local build configs
+src-tauri/gen/android/app/signing.properties
+src-tauri/gen/android/app/localflux-release.jks
+build.local.json
 .keystore/
+.cache/
 *.keystore
 *.jks
 dist-apk/

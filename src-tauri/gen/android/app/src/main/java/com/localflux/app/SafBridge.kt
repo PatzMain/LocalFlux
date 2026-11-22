@@ -13,13 +13,19 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 
 class SafBridge(
     private val activity: Activity,
-    private val webView: WebView
+    webView: WebView
 ) {
+    private val webViewRef = WeakReference(webView)
+
+    fun detach() {
+        webViewRef.clear()
+    }
     @Volatile
     private var isCancelled = false
 
@@ -165,7 +171,7 @@ class SafBridge(
             val uriJs = JSONObject.quote(uriStr)
 
             val script = "window.onDirectorySelected && window.onDirectorySelected($pathJs, $uriJs);"
-            webView.evaluateJavascript(script, null)
+            webViewRef.get()?.evaluateJavascript(script, null)
 
             val eventScript = """
                 (function() {
@@ -178,7 +184,7 @@ class SafBridge(
                     }
                 })();
             """.trimIndent()
-            webView.evaluateJavascript(eventScript, null)
+            webViewRef.get()?.evaluateJavascript(eventScript, null)
         }
     }
 
@@ -186,7 +192,7 @@ class SafBridge(
         activity.runOnUiThread {
             val errorJs = if (error != null) JSONObject.quote(error) else "null"
             val script = "window.onDirectorySelectionCancelled && window.onDirectorySelectionCancelled($errorJs);"
-            webView.evaluateJavascript(script, null)
+            webViewRef.get()?.evaluateJavascript(script, null)
 
             val eventScript = """
                 (function() {
@@ -199,7 +205,7 @@ class SafBridge(
                     }
                 })();
             """.trimIndent()
-            webView.evaluateJavascript(eventScript, null)
+            webViewRef.get()?.evaluateJavascript(eventScript, null)
         }
     }
 
@@ -243,7 +249,7 @@ class SafBridge(
 
             activity.contentResolver.openOutputStream(newDocUri)?.use { out ->
                 src.inputStream().use { input ->
-                    input.copyTo(out)
+                    input.copyTo(out, bufferSize = 256 * 1024)
                 }
             } ?: throw IOException("Failed to open output stream for SAF document")
 
@@ -445,7 +451,7 @@ class SafBridge(
 
             connection.inputStream.use { input ->
                 FileOutputStream(destinationFile).use { output ->
-                    val buffer = ByteArray(32 * 1024)
+                    val buffer = ByteArray(128 * 1024)
                     var bytesRead: Int
                     var totalRead: Long = 0
                     var lastReportTime: Long = 0
@@ -514,7 +520,7 @@ class SafBridge(
 
             // Direct callback function on window
             val script = "window.onApkDownloadProgress && window.onApkDownloadProgress($bytes, $totalBytes, $percent, $finished, $errorJs, $pathJs);"
-            webView.evaluateJavascript(script, null)
+            webViewRef.get()?.evaluateJavascript(script, null)
 
             // CustomEvent dispatch
             val eventScript = """
@@ -535,7 +541,7 @@ class SafBridge(
                     }
                 })();
             """.trimIndent()
-            webView.evaluateJavascript(eventScript, null)
+            webViewRef.get()?.evaluateJavascript(eventScript, null)
         }
     }
 }

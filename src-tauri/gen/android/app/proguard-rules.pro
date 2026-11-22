@@ -1,46 +1,38 @@
-# LocalFlux Production ProGuard & R8 Optimization Rules
+# LocalFlux ProGuard / R8 Preservation Rules
 
-# Preserve stack traces and line numbers for crash diagnostics
--keepattributes SourceFile,LineNumberTable
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
-
-# Keep native JNI methods across all packages
--keepclasseswithmembernames class * {
-    native <methods>;
-}
-
-# Preserve WebView JavaScript Interfaces for bridge communication
+# Keep JavascriptInterface annotations and methods
 -keepattributes JavascriptInterface
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Keep LocalFlux App Bridges and Activities
+# Keep all LocalFlux App classes, Bridges, Services, and Activities
 -keep class com.localflux.app.** { *; }
 -keepclassmembers class com.localflux.app.** { *; }
 
-# Keep youtubedl-android, FFmpeg, and Common packages
--keep class com.yausername.youtubedl_android.** { *; }
--keepclassmembers class com.yausername.youtubedl_android.** { *; }
-
--keep class com.yausername.ffmpeg.** { *; }
--keepclassmembers class com.yausername.ffmpeg.** { *; }
-
--keep class com.yausername.youtubedl_common.** { *; }
--keepclassmembers class com.yausername.youtubedl_common.** { *; }
-
-# Keep Jackson ObjectMapper serialization / deserialization models for yt-dlp metadata
--keep class com.yausername.youtubedl_android.mapper.** { *; }
--keepclassmembers class com.yausername.youtubedl_android.mapper.** { *; }
--keepclassmembers class * {
-    @com.fasterxml.jackson.annotation.* <fields>;
-    @com.fasterxml.jackson.annotation.* <methods>;
+# Keep JNI native methods
+-keepclasseswithmembernames class * {
+    native <methods>;
 }
--dontwarn com.fasterxml.jackson.databind.**
--dontwarn javax.xml.stream.**
--dontwarn javax.xml.bind.**
 
-# Keep standard enum methods for Kotlin/Java enums (e.g. UpdateChannel, UpdateStatus)
+# Keep youtubedl-android, FFmpeg, Jackson, and Common packages
+-keep class com.yausername.youtubedl_android.** { *; }
+-keep class com.yausername.ffmpeg.** { *; }
+-keep class com.yausername.common.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.yausername.**
+-dontwarn com.fasterxml.jackson.**
+
+# Keep Tauri Android bindings
+-keep class app.tauri.** { *; }
+-dontwarn app.tauri.**
+
+# Keep Kotlin Coroutines and metadata
+-keep class kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**
+
+# Keep JSON & Serialization Models
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);
