@@ -4,6 +4,24 @@ All notable changes to the LocalFlux project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.4] - 2026-11-23
+
+### Fixed
+- **Android Startup Crash Eliminated (`ClassNotFoundException: app.tauri.shell.ShellPlugin`)**:
+  - Auto-synced all Tauri Android plugins (`:tauri-android`, `:tauri-plugin-dialog`, `:tauri-plugin-fs`, `:tauri-plugin-shell`) in `build-apk.ps1` directly from `Cargo.lock` with pre-build verification against `src-tauri/src/lib.rs`, added ProGuard keep rules for `com.plugin.fs.**`, guarded `enableEdgeToEdge` in `MainActivity.kt`, and deferred Android 13+ `POST_NOTIFICATIONS` permission requests until after UI boot.
+  - Initialized Rust `StateStore`, `SettingsStore`, `LifecycleManager` scratch paths, and `DownloadQueue` concurrency from Tauri's writable `app_data_dir` and `app_cache_dir` instead of non-writable `/data/local/tmp` on Android.
+- **Android 11 (API 30) & Legacy WebView (Chromium 83) Compatibility**:
+  - Added Chromium `< 88` button/`[hidden]` reset (without `:where()`), `button:focus { outline: none; }` for Chromium `< 86`, and runtime-detected `.no-flex-gap` flexbox spacing polyfill for Chromium 83 WebView.
+  - Added persistent SAF directory listeners (`localflux-directory-selected`, `safDirectorySelected`, `window.onDirectorySelected`) and foreground resume sync (`window.focus` / `visibilitychange`) so folder selections completed after the 60s picker timeout still update the UI immediately, plus resolved the timeout cleanly instead of leaking an unsettled promise.
+  - Added Android 11+ `<queries>` entry for `ACTION_VIEW` + `application/vnd.android.package-archive` in `AndroidManifest.xml` for in-app APK updates via `SafBridge.installApk`.
+- **Cross-Platform Functional & High-Load Fixes**:
+  - Wired the missing `"twitch"` route in Rust `resolve_media`, rewrote `DownloadQueue` with `Mutex` + `AtomicUsize` + `Notify` + RAII `QueuePermit` so dynamic concurrency decreases work accurately, capped finished persisted Rust jobs at 200, and cached hot-path regexes via `OnceLock<Regex>` across all 6 providers and `sanitize_log`.
+  - Wired `DownloaderBridge` `setMaxConcurrentJobs(1..3)`, `emergencyCleanup()`, retryable engine initialization, and thread-safe FFmpeg stderr buffering; fixed `enqueueBatch` live/terminal state preservation, bounded batch metadata resolution concurrency, and clamped pagination when lists shrink.
+
+### Added
+- **Startup, Functional, Low-Load & High-Load Test Suites**:
+  - Added automated low-load and high-load suites across Vitest (`startup_and_functions.test.ts`, `load_stress.test.ts`), Rust Cargo (`load_and_functions_tests.rs`), and Android Robolectric (`StartupAndLoadTest.kt` on API 29 & 34), plus verified live startup and UI navigation on Android 11 (API 30) and Android 15 (API 35) emulators.
+
 ## [0.6.3] - 2026-11-22
 
 ### Changed & Improved (Rebuilt on Proven v0.5.0 Core)

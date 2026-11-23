@@ -3,46 +3,54 @@ use crate::media::formats::{FormatInfo, MediaInfo};
 use regex::Regex;
 use std::time::Duration;
 
+use std::sync::OnceLock;
+
 /// Returns true if the URL belongs to any TikTok domain.
 pub fn is_tiktok_url(url: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return false;
     }
-    let re = Regex::new(
-        r"(?i)^https?://(?:(?:www\.|m\.|vm\.|vt\.)?tiktok\.com)/"
-    ).unwrap();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?i)^https?://(?:(?:www\.|m\.|vm\.|vt\.)?tiktok\.com)/").unwrap()
+    });
     re.is_match(trimmed)
 }
 
 /// Returns true if the URL specifically targets a TikTok video rather than a profile or general page.
 pub fn is_tiktok_video_url(url: &str) -> bool {
+    static SHORT_RE: OnceLock<Regex> = OnceLock::new();
+    static APP_SHARE_RE: OnceLock<Regex> = OnceLock::new();
+    static VIDEO_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if !is_tiktok_url(trimmed) {
         return false;
     }
 
-    // 1. Short links are always video redirects (vm.tiktok.com/ZM... or vt.tiktok.com/ZM...)
-    let short_re = Regex::new(r"(?i)^https?://(?:vm|vt)\.tiktok\.com/[a-zA-Z0-9_-]+").unwrap();
+    let short_re = SHORT_RE.get_or_init(|| {
+        Regex::new(r"(?i)^https?://(?:vm|vt)\.tiktok\.com/[a-zA-Z0-9_-]+").unwrap()
+    });
     if short_re.is_match(trimmed) {
         return true;
     }
 
-    // 2. App share links (tiktok.com/t/<code-or-id>)
-    let app_share_re = Regex::new(r"(?i)tiktok\.com/t/[a-zA-Z0-9_-]+").unwrap();
+    let app_share_re = APP_SHARE_RE.get_or_init(|| {
+        Regex::new(r"(?i)tiktok\.com/t/[a-zA-Z0-9_-]+").unwrap()
+    });
     if app_share_re.is_match(trimmed) {
         return true;
     }
 
-    // 3. Direct video/photo paths: /video/<id>, /photo/<id>, /t/<id>, or mobile /v/<id>.html
-    let video_re = Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap();
+    let video_re = VIDEO_RE.get_or_init(|| Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap());
     video_re.is_match(trimmed)
 }
 
 /// Extracts numeric video ID from supported TikTok video URLs.
 pub fn extract_video_id(url: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
-    let re = Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap();
+    let re = RE.get_or_init(|| Regex::new(r"/(?:video|photo|v|t)/(\d{5,25})").unwrap());
     re.captures(trimmed).and_then(|caps| {
         caps.get(1).map(|m| m.as_str().to_string())
     })

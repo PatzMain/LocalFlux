@@ -3,11 +3,16 @@ use crate::media::formats::{FormatInfo, MediaInfo, RequestedFormat, RequestedQua
 use regex::Regex;
 use serde_json::Value;
 
+use std::sync::OnceLock;
+
 pub fn is_youtube_url(url: &str) -> bool {
-    let re = Regex::new(
-        r"^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?.*v=|shorts/|embed/|live/|v/)|youtu\.be/)[a-zA-Z0-9_-]+",
-    )
-    .unwrap();
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(
+            r"^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?.*v=|shorts/|embed/|live/|v/)|youtu\.be/)[a-zA-Z0-9_-]+",
+        )
+        .unwrap()
+    });
     re.is_match(url.trim())
 }
 
@@ -19,10 +24,12 @@ pub fn normalize_youtube_url(url: &str) -> Result<String, AppError> {
         )));
     }
 
-    // Extract video ID safely
-    let re_watch = Regex::new(r"[?&]v=([a-zA-Z0-9_-]{11})").unwrap();
-    let re_short = Regex::new(r"youtu\.be/([a-zA-Z0-9_-]{11})").unwrap();
-    let re_path = Regex::new(r"(?:shorts|embed|live|v)/([a-zA-Z0-9_-]{11})").unwrap();
+    static RE_WATCH: OnceLock<Regex> = OnceLock::new();
+    static RE_SHORT: OnceLock<Regex> = OnceLock::new();
+    static RE_PATH: OnceLock<Regex> = OnceLock::new();
+    let re_watch = RE_WATCH.get_or_init(|| Regex::new(r"[?&]v=([a-zA-Z0-9_-]{11})").unwrap());
+    let re_short = RE_SHORT.get_or_init(|| Regex::new(r"youtu\.be/([a-zA-Z0-9_-]{11})").unwrap());
+    let re_path = RE_PATH.get_or_init(|| Regex::new(r"(?:shorts|embed|live|v)/([a-zA-Z0-9_-]{11})").unwrap());
 
     let id = if let Some(caps) = re_watch.captures(trimmed) {
         caps.get(1).map(|m| m.as_str())

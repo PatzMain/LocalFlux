@@ -30,6 +30,13 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     fetchJobs();
   }, [fetchJobs]);
 
+  useEffect(() => {
+    const maxPage = Math.max(0, Math.ceil(activeJobs.length / 20) - 1);
+    if (page > maxPage) {
+      setPage(maxPage);
+    }
+  }, [activeJobs.length, page]);
+
   const getStatusLabel = (status: string) => {
     switch (status) {
       case "queued":

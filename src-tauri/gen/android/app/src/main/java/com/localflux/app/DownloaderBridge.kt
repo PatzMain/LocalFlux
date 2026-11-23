@@ -99,8 +99,13 @@ class DownloaderBridge(
         var initError: String? = null
             private set
 
-        val ffmpegDeferred = CompletableDeferred<Boolean>()
-        val initDeferred = CompletableDeferred<Boolean>()
+        @Volatile
+        var ffmpegDeferred = CompletableDeferred<Boolean>()
+            private set
+
+        @Volatile
+        var initDeferred = CompletableDeferred<Boolean>()
+            private set
 
         fun markInitializing() {
             isInitializing = true
@@ -110,22 +115,28 @@ class DownloaderBridge(
 
         fun markFfmpegReady() {
             isFfmpegReady = true
-            if (!ffmpegDeferred.isCompleted) ffmpegDeferred.complete(true)
+            val d = ffmpegDeferred
+            if (!d.isCompleted) d.complete(true)
         }
 
         fun markReady() {
             isReady = true
             isInitializing = false
             initError = null
-            if (!initDeferred.isCompleted) initDeferred.complete(true)
+            val d = initDeferred
+            if (!d.isCompleted) d.complete(true)
         }
 
         fun markFailed(error: String) {
             isReady = false
             isInitializing = false
             initError = error
-            if (!ffmpegDeferred.isCompleted) ffmpegDeferred.complete(isFfmpegReady)
-            if (!initDeferred.isCompleted) initDeferred.complete(false)
+            val fd = ffmpegDeferred
+            if (!fd.isCompleted) fd.complete(isFfmpegReady)
+            val id = initDeferred
+            if (!id.isCompleted) id.complete(false)
+            // Allow subsequent downloads or manual retries to re-attempt initialization
+            initStarted.set(false)
         }
 
         /**
@@ -133,22 +144,32 @@ class DownloaderBridge(
          * so direct HTTP converters (Spotify/TikTok/Twitter/Twitch/Direct) never block on Python extraction.
          */
         fun initEnginesAsync(context: Context) {
+            if (isReady) return
             if (!initStarted.compareAndSet(false, true)) return
             val appCtx = context.applicationContext
+            if (!isFfmpegReady && ffmpegDeferred.isCompleted) {
+                ffmpegDeferred = CompletableDeferred()
+            }
+            if (!isReady && initDeferred.isCompleted) {
+                initDeferred = CompletableDeferred()
+            }
             markInitializing()
 
             ioScope.launch {
                 // Sweep stale scratch folders from previous crashed runs
                 sweepStaleScratchDirs(appCtx.cacheDir)
 
-                try {
-                    android.util.Log.i(TAG, "Initializing FFmpeg engine...")
-                    FFmpeg.getInstance().init(appCtx)
-                    markFfmpegReady()
-                    android.util.Log.i(TAG, "FFmpeg engine ready.")
-                } catch (t: Throwable) {
-                    android.util.Log.e(TAG, "FFmpeg init failed: ${t.message}", t)
-                    if (!ffmpegDeferred.isCompleted) ffmpegDeferred.complete(false)
+                if (!isFfmpegReady) {
+                    try {
+                        android.util.Log.i(TAG, "Initializing FFmpeg engine...")
+                        FFmpeg.getInstance().init(appCtx)
+                        markFfmpegReady()
+                        android.util.Log.i(TAG, "FFmpeg engine ready.")
+                    } catch (t: Throwable) {
+                        android.util.Log.e(TAG, "FFmpeg init failed: ${t.message}", t)
+                        val fd = ffmpegDeferred
+                        if (!fd.isCompleted) fd.complete(false)
+                    }
                 }
 
                 try {
@@ -298,6 +319,41 @@ class DownloaderBridge(
     private val runningWorkers = AtomicInteger(0)
     private val batchTotal = AtomicInteger(0)
     private val batchDone = AtomicInteger(0)
+
+    @Volatile
+    private var maxConcurrentJobs: Int = MAX_CONCURRENT_JOBS
+
+    internal fun pendingCount(): Int = pendingQueue.size
+    internal fun activeCount(): Int = activeJobIds.size
+    internal fun currentWorkerCount(): Int = runningWorkers.get()
+
+    @JavascriptInterface
+    fun setMaxConcurrentJobs(limit: Int): Int {
+        val clamped = limit.coerceIn(1, 3)
+        maxConcurrentJobs = clamped
+        if (pendingQueue.isNotEmpty()) {
+            spawnWorkersIfNeeded()
+        }
+        return clamped
+    }
+
+    @JavascriptInterface
+    fun getMaxConcurrentJobs(): Int = maxConcurrentJobs
+
+    @JavascriptInterface
+    fun emergencyCleanup(): Boolean {
+        cancelAllDownloads()
+        try {
+            appContext.cacheDir.listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name.startsWith("localflux_scratch_")) {
+                    f.deleteRecursively()
+                }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w(TAG, "Emergency cache cleanup warning: ${t.message}")
+        }
+        return true
+    }
 
     fun detach() {
         webViewRef.clear()
@@ -496,9 +552,10 @@ class DownloaderBridge(
     }
 
     private fun spawnWorkersIfNeeded() {
-        while (runningWorkers.get() < MAX_CONCURRENT_JOBS && pendingQueue.isNotEmpty()) {
+        val limit = maxConcurrentJobs.coerceIn(1, 3)
+        while (runningWorkers.get() < limit && pendingQueue.isNotEmpty()) {
             val current = runningWorkers.get()
-            if (current >= MAX_CONCURRENT_JOBS) return
+            if (current >= limit) return
             if (runningWorkers.compareAndSet(current, current + 1)) {
                 ioScope.launch {
                     try {
@@ -529,7 +586,7 @@ class DownloaderBridge(
 
     private fun updateBatchNotification(title: String, status: String, progress: Int, forceNotify: Boolean = false) {
         val total = batchTotal.get()
-        val completed = batchDone.get()
+        val completed = batchDone.get().coerceAtLeast(0).coerceAtMost(total.coerceAtLeast(0))
         val displayTitle = if (total > 1) {
             val currentNum = (completed + 1).coerceAtMost(total)
             "($currentNum/$total) $title"
@@ -2228,8 +2285,10 @@ class DownloaderBridge(
                 try {
                     proc.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line ->
-                            if (tailLines.size >= 20) tailLines.removeFirst()
-                            tailLines.addLast(line)
+                            synchronized(tailLines) {
+                                if (tailLines.size >= 20) tailLines.removeFirst()
+                                tailLines.addLast(line)
+                            }
                         }
                     }
                 } catch (_: Exception) {}
@@ -2240,7 +2299,8 @@ class DownloaderBridge(
             val exitCode = proc.waitFor()
             drainThread.join(1500)
             if (exitCode != 0) {
-                android.util.Log.w(TAG, "FFmpeg exited $exitCode:\n${tailLines.joinToString("\n")}")
+                val tailSnapshot = synchronized(tailLines) { tailLines.joinToString("\n") }
+                android.util.Log.w(TAG, "FFmpeg exited $exitCode:\n$tailSnapshot")
             }
             exitCode == 0
         } catch (t: Throwable) {

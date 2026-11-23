@@ -4,6 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+pub const MAX_STORED_FINISHED_JOBS: usize = 200;
+
+static CUSTOM_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 pub struct StateStore {
     state_file: PathBuf,
     jobs: Mutex<Vec<DownloadJob>>,
@@ -22,7 +26,10 @@ impl StateStore {
     pub fn global() -> &'static StateStore {
         static STORE: OnceLock<StateStore> = OnceLock::new();
         STORE.get_or_init(|| {
-            let default_dir = std::env::temp_dir().join("localflux_data");
+            let default_dir = CUSTOM_DATA_DIR
+                .get()
+                .cloned()
+                .unwrap_or_else(|| std::env::temp_dir().join("localflux_data"));
             let _ = fs::create_dir_all(&default_dir);
             StateStore::new(&default_dir)
         })
@@ -30,7 +37,7 @@ impl StateStore {
 
     pub fn init_global(app_dir: &Path) {
         let _ = fs::create_dir_all(app_dir);
-        // Note: Global store can only be initialized once
+        let _ = CUSTOM_DATA_DIR.set(app_dir.to_path_buf());
         let _ = Self::global();
     }
 
@@ -96,6 +103,23 @@ impl StateStore {
         } else {
             jobs.insert(0, job);
         }
+        // Keep all active jobs and cap historical terminal jobs to protect memory & disk under high load
+        let mut finished_seen = 0usize;
+        jobs.retain(|j| {
+            let is_active = matches!(
+                j.status,
+                JobStatus::Queued
+                    | JobStatus::Resolving
+                    | JobStatus::Downloading
+                    | JobStatus::Converting
+            );
+            if is_active {
+                true
+            } else {
+                finished_seen += 1;
+                finished_seen <= MAX_STORED_FINISHED_JOBS
+            }
+        });
         drop(jobs);
         self.save_jobs()
     }

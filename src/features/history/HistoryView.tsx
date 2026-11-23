@@ -43,6 +43,13 @@ export const HistoryView: React.FC = () => {
     return true;
   });
 
+  useEffect(() => {
+    const maxPage = Math.max(0, Math.ceil(filtered.length / 20) - 1);
+    if (page > maxPage) {
+      setPage(maxPage);
+    }
+  }, [filtered.length, page]);
+
   const renderProviderIcon = (provider?: string) => {
     if (!provider) return <DirectMediaIcon className="size-3 text-sky-400" />;
     const lower = provider.toLowerCase();

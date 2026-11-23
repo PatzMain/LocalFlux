@@ -42,6 +42,12 @@ function persistJobs(jobs: DownloadJob[]) {
 
 class DevBackendService {
   private jobs: DownloadJob[] = loadSavedJobs();
+  private settings: AppSettings = {
+    download_directory: this.getDefaultDownloadDir(),
+    max_concurrent_downloads: 1,
+    auto_cleanup_temp: true,
+    keep_partial_on_cancel: true,
+  };
   private abortControllers: Map<string, AbortController> = new Map();
   private activeProcesses: Map<string, any> = new Map();
   private sseClients: SseClient[] = [];
@@ -888,6 +894,69 @@ class DevBackendService {
     }
   }
 
+  cancelAllDownloads(): boolean {
+    for (const job of this.getActiveJobs()) {
+      this.cancelDownload(job.id);
+    }
+    return true;
+  }
+
+  getSettings(): AppSettings {
+    return { ...this.settings };
+  }
+
+  saveSettings(next: AppSettings) {
+    this.settings = { ...this.settings, ...next };
+  }
+
+  verifyStorageLocation(targetPath: string) {
+    const p = (targetPath || '').trim();
+    if (!p) {
+      return {
+        accessible: false,
+        writable: false,
+        path: '',
+        display_name: 'No folder selected',
+        is_saf: false,
+        error: null,
+      };
+    }
+    if (p.startsWith('content://')) {
+      return {
+        accessible: true,
+        writable: true,
+        path: p,
+        display_name: 'SAF Storage',
+        is_saf: true,
+        error: null,
+      };
+    }
+    try {
+      if (!fs.existsSync(p)) {
+        fs.mkdirSync(p, { recursive: true });
+      }
+      fs.accessSync(p, fs.constants.W_OK);
+      const name = path.basename(p) || p;
+      return {
+        accessible: true,
+        writable: true,
+        path: p,
+        display_name: `/internal/${name}`,
+        is_saf: false,
+        error: null,
+      };
+    } catch (err: any) {
+      return {
+        accessible: fs.existsSync(p),
+        writable: false,
+        path: p,
+        display_name: path.basename(p) || p,
+        is_saf: false,
+        error: err?.message || 'Directory is not writable',
+      };
+    }
+  }
+
   getActiveJobs(): DownloadJob[] {
     return this.jobs.filter(j => ['queued', 'resolving', 'downloading', 'converting'].includes(j.status));
   }
@@ -964,6 +1033,9 @@ export function devBackendPlugin(): Plugin {
                 case 'cancel_download':
                   devBackend.cancelDownload(args?.jobId);
                   break;
+                case 'cancel_all_downloads':
+                  result = devBackend.cancelAllDownloads();
+                  break;
                 case 'get_active_jobs':
                   result = devBackend.getActiveJobs();
                   break;
@@ -974,15 +1046,16 @@ export function devBackendPlugin(): Plugin {
                   devBackend.clearHistory(args?.jobId);
                   break;
                 case 'get_settings':
-                  result = {
-                    download_directory: devBackend.getDefaultDownloadDir(),
-                    max_concurrent_downloads: 1,
-                    auto_cleanup_temp: true,
-                  } as AppSettings;
+                  result = devBackend.getSettings();
                   break;
                 case 'save_settings':
-                  // Handled in browser storage or dev backend
+                  if (args?.settings) {
+                    devBackend.saveSettings(args.settings);
+                  }
                   result = undefined;
+                  break;
+                case 'verify_storage_location':
+                  result = devBackend.verifyStorageLocation(args?.path || '');
                   break;
                 case 'get_system_info':
                   result = await devBackend.getSystemInfo();

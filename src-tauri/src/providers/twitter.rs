@@ -3,33 +3,40 @@ use crate::media::formats::{FormatInfo, MediaInfo};
 use regex::Regex;
 use std::time::Duration;
 
+use std::sync::OnceLock;
+
 /// Returns true if the URL belongs to Twitter/X (status URL or t.co short link).
 pub fn is_twitter_url(url: &str) -> bool {
+    static STATUS_RE: OnceLock<Regex> = OnceLock::new();
+    static DIRECT_STATUS_RE: OnceLock<Regex> = OnceLock::new();
+    static TCO_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return false;
     }
 
-    // 1. Status URL on twitter.com, x.com, mobile.twitter.com, mobile.x.com, fxtwitter.com, vxtwitter.com
-    let status_re = Regex::new(
-        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:[^/?#]+/)+status(?:es)?/\d{5,25}"
-    ).unwrap();
+    let status_re = STATUS_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:[^/?#]+/)+status(?:es)?/\d{5,25}"
+        ).unwrap()
+    });
 
-    // 2. Direct status URL without username (/status/123 or /i/web/status/123)
-    let direct_status_re = Regex::new(
-        r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:i/web/)?status(?:es)?/\d{5,25}"
-    ).unwrap();
+    let direct_status_re = DIRECT_STATUS_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^https?://(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com|fxtwitter\.com|vxtwitter\.com))/(?:i/web/)?status(?:es)?/\d{5,25}"
+        ).unwrap()
+    });
 
-    // 3. Shortened link on t.co
-    let tco_re = Regex::new(
-        r"(?i)^https?://(?:www\.)?t\.co/[a-zA-Z0-9]+"
-    ).unwrap();
+    let tco_re = TCO_RE.get_or_init(|| {
+        Regex::new(r"(?i)^https?://(?:www\.)?t\.co/[a-zA-Z0-9]+").unwrap()
+    });
 
     status_re.is_match(trimmed) || direct_status_re.is_match(trimmed) || tco_re.is_match(trimmed)
 }
 
 /// Synchronously normalizes a Twitter/X URL.
 pub fn normalize_twitter_url_sync(url: &str) -> Result<String, AppError> {
+    static ID_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if !is_twitter_url(trimmed) {
         return Err(AppError::invalid_url(format!(
@@ -37,7 +44,7 @@ pub fn normalize_twitter_url_sync(url: &str) -> Result<String, AppError> {
         )));
     }
 
-    let re = Regex::new(r"/status(?:es)?/(\d{5,25})").unwrap();
+    let re = ID_RE.get_or_init(|| Regex::new(r"/status(?:es)?/(\d{5,25})").unwrap());
     if let Some(caps) = re.captures(trimmed) {
         if let Some(id) = caps.get(1) {
             return Ok(format!("https://twitter.com/i/web/status/{}", id.as_str()));

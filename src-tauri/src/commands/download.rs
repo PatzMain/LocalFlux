@@ -122,9 +122,9 @@ pub async fn start_download(
 
     let token = CancellationRegistry::global().register(&job_id);
 
-    // Scratch directory for atomic processing
-    let scratch_dir = std::env::temp_dir()
-        .join("localflux_scratch")
+    // Scratch directory for atomic processing (uses Tauri app_cache_dir when initialized)
+    let scratch_dir = crate::lifecycle::LifecycleManager::global()
+        .temp_dir()
         .join(&job_id);
     let _ = fs::create_dir_all(&scratch_dir);
 

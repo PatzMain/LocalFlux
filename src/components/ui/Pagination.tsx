@@ -4,7 +4,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 export const PAGE_SIZE = 20;
 
 export function pageSlice<T>(items: T[], page: number, pageSize = PAGE_SIZE): T[] {
-  const start = Math.max(0, page) * pageSize;
+  if (items.length === 0) return [];
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(Math.max(0, page), totalPages - 1);
+  const start = safePage * pageSize;
   return items.slice(start, start + pageSize);
 }
 

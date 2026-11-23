@@ -36,6 +36,7 @@ pub async fn resolve_media(url: String) -> Result<MediaInfo, AppError> {
             parse_youtube_json(&output.stdout, &normalized)
         }
         "spotify" => spotify::resolve_spotify_metadata(&url).await,
+        "twitch" => crate::providers::twitch::resolve_twitch_metadata(&url).await,
         "twitter_x" => {
             let normalized = twitter::normalize_twitter_url(&url).await?;
             let bins = BinaryPaths::discover();

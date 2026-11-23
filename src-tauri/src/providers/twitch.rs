@@ -23,30 +23,33 @@ fn encode_url_param(input: &str) -> String {
     url::form_urlencoded::byte_serialize(input.as_bytes()).collect()
 }
 
+use std::sync::OnceLock;
+
 /// Checks if the URL belongs to Twitch.
 pub fn is_twitch_url(url: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return false;
     }
-    let re = Regex::new(r"(?i)^https?://(?:(?:www\.|m\.|go\.)?twitch\.tv|clips\.twitch\.tv|player\.twitch\.tv)/").unwrap();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?i)^https?://(?:(?:www\.|m\.|go\.)?twitch\.tv|clips\.twitch\.tv|player\.twitch\.tv)/").unwrap()
+    });
     re.is_match(trimmed)
 }
 
 /// Extracts VOD ID or Clip slug from a Twitch URL.
 pub fn extract_twitch_media(url: &str) -> Option<TwitchMedia> {
+    static VOD_RE: OnceLock<Regex> = OnceLock::new();
+    static CLIP_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return None;
     }
 
-    // 1. Universal Twitch VOD:
-    // - /videos/<id>
-    // - /<channel>/v/<id> (e.g. mobile app share /crelly/v/2882124660?sr=a)
-    // - /<channel>/video/<id>
-    // - player.twitch.tv/?video=<id> or ?video=v<id>
-    // - twitch.tv/<channel>/schedule?vodID=<id>
-    let vod_re = Regex::new(r"(?i)(?:twitch\.tv/(?:(?:[^/?#]+)/v(?:ideo)?|videos)/|player\.twitch\.tv/\?.*?\bvideo=v?|twitch\.tv/[^/?#]+/schedule\?.*?\bvodID=)(\d+)").unwrap();
+    let vod_re = VOD_RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:twitch\.tv/(?:(?:[^/?#]+)/v(?:ideo)?|videos)/|player\.twitch\.tv/\?.*?\bvideo=v?|twitch\.tv/[^/?#]+/schedule\?.*?\bvodID=)(\d+)").unwrap()
+    });
     if let Some(caps) = vod_re.captures(trimmed) {
         if let Some(m) = caps.get(1) {
             return Some(TwitchMedia::Vod {
@@ -55,12 +58,9 @@ pub fn extract_twitch_media(url: &str) -> Option<TwitchMedia> {
         }
     }
 
-    // 2. Universal Twitch Clip:
-    // - clips.twitch.tv/<slug>
-    // - twitch.tv/<channel>/clip/<slug>
-    // - twitch.tv/clip/<slug>
-    // - m.twitch.tv/<channel>/clip/<slug>
-    let clip_re = Regex::new(r"(?i)(?:clips\.twitch\.tv/|(?:(?:www\.|m\.|go\.)?twitch\.tv/(?:[^/?#]+/)?clip/))([a-zA-Z0-9_-]+)").unwrap();
+    let clip_re = CLIP_RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:clips\.twitch\.tv/|(?:(?:www\.|m\.|go\.)?twitch\.tv/(?:[^/?#]+/)?clip/))([a-zA-Z0-9_-]+)").unwrap()
+    });
     if let Some(caps) = clip_re.captures(trimmed) {
         if let Some(m) = caps.get(1) {
             return Some(TwitchMedia::Clip {

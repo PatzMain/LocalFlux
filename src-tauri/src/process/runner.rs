@@ -15,9 +15,11 @@ pub struct ProcessOutput {
 }
 
 pub fn sanitize_log(input: &str) -> String {
-    let re_url_token = regex::Regex::new(r"([?&](?:token|key|sig|auth|password|secret)=)[^&\s]+").unwrap();
-    let sanitized = re_url_token.replace_all(input, "${1}[REDACTED]");
-    sanitized.to_string()
+    static RE_URL_TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re_url_token = RE_URL_TOKEN.get_or_init(|| {
+        regex::Regex::new(r"([?&](?:token|key|sig|auth|password|secret)=)[^&\s]+").unwrap()
+    });
+    re_url_token.replace_all(input, "${1}[REDACTED]").into_owned()
 }
 
 pub async fn run_supervised_process<F>(

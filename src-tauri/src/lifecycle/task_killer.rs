@@ -26,6 +26,14 @@ impl LifecycleManager {
         *dir = Some(path);
     }
 
+    pub fn temp_dir(&self) -> PathBuf {
+        self.temp_dir
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("localflux_scratch"))
+    }
+
     pub fn emergency_terminate_all(&self) {
         log::warn!("LIFECYCLE: Emergency termination triggered. Cleaning up all native child processes and temp files...");
 

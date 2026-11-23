@@ -16,8 +16,9 @@ import {
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useDownloadStore } from "../../stores/downloadStore";
 import { SettingsAppUpdateCard } from "./components/SettingsAppUpdateCard";
-import { safeInvoke, updateAndroidEngine } from "../../utils/ipc";
+import { updateAndroidEngine } from "../../utils/ipc";
 
 export const SettingsView: React.FC = () => {
   const [isUpdatingEngine, setIsUpdatingEngine] = React.useState(false);
@@ -65,7 +66,7 @@ export const SettingsView: React.FC = () => {
 
   const handleEmergencyCleanup = async () => {
     try {
-      await safeInvoke("emergency_cleanup");
+      await useDownloadStore.getState().emergencyCleanup();
       alert("Emergency cleanup executed: all child processes terminated and temporary scratch files purged.");
     } catch (e) {
       console.error(e);

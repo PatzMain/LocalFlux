@@ -32,6 +32,7 @@ class MainActivity : TauriActivity() {
 
   private var safBridge: SafBridge? = null
   private var downloaderBridge: DownloaderBridge? = null
+  private var notificationPermissionRequested = false
 
   private val notificationPermissionLauncher = registerForActivityResult(
     ActivityResultContracts.RequestPermission()
@@ -63,10 +64,14 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Full Android 10 (API 29) through Android 16 (API 36) edge-to-edge compliance
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-    )
+    try {
+      enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+      )
+    } catch (t: Throwable) {
+      android.util.Log.w("LocalFlux", "enableEdgeToEdge fallback: ${t.message}")
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       window.attributes.layoutInDisplayCutoutMode =
@@ -99,12 +104,18 @@ class MainActivity : TauriActivity() {
         .build()
     }
 
-    // Request POST_NOTIFICATIONS runtime permission on Android 13+ (API 33+)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    // Request POST_NOTIFICATIONS runtime permission on Android 13+ (API 33+) after initial layout frame
+    // so the permission dialog never races with WebView / Tauri startup.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested) {
       if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-        try {
-          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } catch (_: Throwable) {}
+        notificationPermissionRequested = true
+        window.decorView.post {
+          if (!isFinishing && !isDestroyed) {
+            try {
+              notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (_: Throwable) {}
+          }
+        }
       }
     }
 

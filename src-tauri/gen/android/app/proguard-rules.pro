@@ -23,9 +23,11 @@
 -dontwarn com.yausername.**
 -dontwarn com.fasterxml.jackson.**
 
-# Keep Tauri Android bindings
+# Keep Tauri Android bindings & plugin classes (shell, fs, dialog)
 -keep class app.tauri.** { *; }
+-keep class com.plugin.fs.** { *; }
 -dontwarn app.tauri.**
+-dontwarn com.plugin.fs.**
 
 # Keep Kotlin Coroutines and metadata
 -keep class kotlinx.coroutines.** { *; }

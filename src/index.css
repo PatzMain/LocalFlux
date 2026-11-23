@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  /* Android 10/11 stock WebView (Chromium 83) drops Tailwind 3.4 preflight rules containing :where() */
+  button,
+  input[type="button"],
+  input[type="reset"],
+  input[type="submit"] {
+    -webkit-appearance: button;
+    background-color: transparent;
+    background-image: none;
+  }
+
+  /* Prevent Chromium < 86 (no :focus-visible) from drawing orange UA focus rings on tapped buttons */
+  button:focus {
+    outline: none;
+  }
+
+  [hidden] {
+    display: none;
+  }
+}
+
 @layer utilities {
   /* Safe areas - native root view manages system bar framing; zeroed to prevent double padding */
   .safe-bottom {
@@ -12,6 +33,72 @@
     padding-top: 0px;
   }
 }
+
+/* Flexbox gap polyfill for Android 10/11 stock WebView (Chromium < 84).
+   Active only when src/main.tsx adds `no-flex-gap` to <html>. */
+.no-flex-gap .flex.gap-1:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-1:not(.flex-col) > * + * { margin-left: 0.25rem; }
+.no-flex-gap .flex.gap-1:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-1:not(.flex-col) > svg:first-child { margin-right: 0.25rem; }
+.no-flex-gap .flex.gap-1:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-1:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-1\.5:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-1\.5:not(.flex-col) > * + * { margin-left: 0.375rem; }
+.no-flex-gap .flex.gap-1\.5:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-1\.5:not(.flex-col) > svg:first-child { margin-right: 0.375rem; }
+.no-flex-gap .flex.gap-1\.5:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-1\.5:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-2:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-2:not(.flex-col) > * + * { margin-left: 0.5rem; }
+.no-flex-gap .flex.gap-2:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-2:not(.flex-col) > svg:first-child { margin-right: 0.5rem; }
+.no-flex-gap .flex.gap-2:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-2:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-2\.5:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-2\.5:not(.flex-col) > * + * { margin-left: 0.625rem; }
+.no-flex-gap .flex.gap-2\.5:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-2\.5:not(.flex-col) > svg:first-child { margin-right: 0.625rem; }
+.no-flex-gap .flex.gap-2\.5:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-2\.5:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-3:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-3:not(.flex-col) > * + * { margin-left: 0.75rem; }
+.no-flex-gap .flex.gap-3:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-3:not(.flex-col) > svg:first-child { margin-right: 0.75rem; }
+.no-flex-gap .flex.gap-3:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-3:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-4:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-4:not(.flex-col) > * + * { margin-left: 1rem; }
+.no-flex-gap .flex.gap-4:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-4:not(.flex-col) > svg:first-child { margin-right: 1rem; }
+.no-flex-gap .flex.gap-4:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-4:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.gap-5:not(.flex-col) > * + *,
+.no-flex-gap .inline-flex.gap-5:not(.flex-col) > * + * { margin-left: 1.25rem; }
+.no-flex-gap .flex.gap-5:not(.flex-col) > svg:first-child,
+.no-flex-gap .inline-flex.gap-5:not(.flex-col) > svg:first-child { margin-right: 1.25rem; }
+.no-flex-gap .flex.gap-5:not(.flex-col) > svg:first-child + *,
+.no-flex-gap .inline-flex.gap-5:not(.flex-col) > svg:first-child + * { margin-left: 0; }
+
+.no-flex-gap .flex.flex-col.gap-1 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-1 > * + * { margin-top: 0.25rem; }
+.no-flex-gap .flex.flex-col.gap-1\.5 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-1\.5 > * + * { margin-top: 0.375rem; }
+.no-flex-gap .flex.flex-col.gap-2 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-2 > * + * { margin-top: 0.5rem; }
+.no-flex-gap .flex.flex-col.gap-2\.5 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-2\.5 > * + * { margin-top: 0.625rem; }
+.no-flex-gap .flex.flex-col.gap-3 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-3 > * + * { margin-top: 0.75rem; }
+.no-flex-gap .flex.flex-col.gap-4 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-4 > * + * { margin-top: 1rem; }
+.no-flex-gap .flex.flex-col.gap-5 > * + *,
+.no-flex-gap .inline-flex.flex-col.gap-5 > * + * { margin-top: 1.25rem; }
 
 :root {
   color-scheme: dark;

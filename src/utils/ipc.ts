@@ -42,7 +42,7 @@ const activeTimers = new Map<string, NodeJS.Timeout[]>();
  * Dispatches simulated mock events to listeners in the browser.
  */
 export function emitMockEvent<T>(event: string, payload: T) {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     window.dispatchEvent(new CustomEvent(`mock-event-${event}`, { detail: payload }));
   }
 }
@@ -297,6 +297,34 @@ export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>)
         console.error("[IPC] Android DownloaderBridge getActiveJobIds failed:", e);
       }
       return [] as T;
+    }
+
+    if (cmd === "emergency_cleanup") {
+      try {
+        if (typeof bridge.emergencyCleanup === "function") {
+          bridge.emergencyCleanup();
+        } else if (typeof bridge.cancelAllDownloads === "function") {
+          bridge.cancelAllDownloads();
+        }
+      } catch (e) {
+        console.error("[IPC] Android DownloaderBridge emergencyCleanup failed:", e);
+      }
+      if (!isTauriAvailable()) {
+        return undefined as T;
+      }
+      // Fall through to also invoke Rust emergency_cleanup when running inside Tauri Android
+    }
+
+    if (cmd === "save_settings") {
+      const settings = args?.settings as AppSettings | undefined;
+      if (settings && typeof bridge.setMaxConcurrentJobs === "function") {
+        try {
+          bridge.setMaxConcurrentJobs(settings.max_concurrent_downloads || 1);
+        } catch (e) {
+          console.warn("[IPC] Android DownloaderBridge setMaxConcurrentJobs failed:", e);
+        }
+      }
+      // Fall through to persist settings via Tauri or mock fallback
     }
   }
 

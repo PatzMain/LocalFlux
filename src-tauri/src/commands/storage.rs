@@ -29,16 +29,27 @@ impl Default for AppSettings {
     }
 }
 
+static CUSTOM_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 pub struct SettingsStore {
     file_path: PathBuf,
     settings: Mutex<AppSettings>,
 }
 
 impl SettingsStore {
+    pub fn init_global(config_dir: &Path) {
+        let _ = fs::create_dir_all(config_dir);
+        let _ = CUSTOM_CONFIG_DIR.set(config_dir.to_path_buf());
+        let _ = Self::global();
+    }
+
     pub fn global() -> &'static SettingsStore {
         static STORE: OnceLock<SettingsStore> = OnceLock::new();
         STORE.get_or_init(|| {
-            let config_dir = std::env::temp_dir().join("localflux_config");
+            let config_dir = CUSTOM_CONFIG_DIR
+                .get()
+                .cloned()
+                .unwrap_or_else(|| std::env::temp_dir().join("localflux_config"));
             let _ = fs::create_dir_all(&config_dir);
             let file_path = config_dir.join("settings.json");
 

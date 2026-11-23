@@ -67,6 +67,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   loading: false,
 
   fetchSettings: async () => {
+    ensurePersistentSafListeners();
     try {
       const settings = await safeInvoke<AppSettings>("get_settings");
       let currentDir = settings.download_directory || "";
@@ -189,31 +190,39 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
     // 1. Android Native SAF Folder Picker
     if (safBridge?.pickDirectory) {
+      ensurePersistentSafListeners();
       return new Promise<string | null>((resolve) => {
-        const handleDirectorySelected = (event: Event) => {
+        let settled = false;
+        const finish = (value: string | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
           window.removeEventListener("localflux-directory-selected", handleDirectorySelected);
           window.removeEventListener("safDirectorySelected", handleDirectorySelected);
+          resolve(value);
+        };
+
+        const handleDirectorySelected = (event: Event) => {
           const ce = event as CustomEvent<{ path?: string; displayPath?: string; uri?: string; cancelled?: boolean; error?: string }>;
           if (ce.detail && !ce.detail.cancelled) {
             const raw = ce.detail.uri || ce.detail.path || "";
             const friendly = ce.detail.displayPath || ce.detail.path || formatStoragePathForDisplay(raw);
             if (raw) {
-              get().setDownloadDirectory(raw, friendly);
-              resolve(raw);
+              applySelectedDirectory(raw, friendly);
+              finish(raw);
               return;
             }
           }
-          resolve(null);
+          finish(null);
         };
+
+        const timeoutId = setTimeout(() => {
+          finish(null);
+        }, 60000);
 
         window.addEventListener("localflux-directory-selected", handleDirectorySelected);
         window.addEventListener("safDirectorySelected", handleDirectorySelected);
         safBridge.pickDirectory?.();
-
-        setTimeout(() => {
-          window.removeEventListener("localflux-directory-selected", handleDirectorySelected);
-          window.removeEventListener("safDirectorySelected", handleDirectorySelected);
-        }, 60000);
       });
     }
 
@@ -267,3 +276,74 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 }));
+
+let attachedAddEventListener: typeof window.addEventListener | null = null;
+let lastAppliedSafUri = "";
+let lastAppliedSafAt = 0;
+
+function applySelectedDirectory(raw: string, friendly?: string | null): void {
+  const trimmed = raw.trim();
+  if (!trimmed) return;
+  const now = Date.now();
+  // SafBridge fires window.onDirectorySelected + two CustomEvents for one pick; deduplicate within 500ms
+  if (trimmed === lastAppliedSafUri && now - lastAppliedSafAt < 500) {
+    return;
+  }
+  lastAppliedSafUri = trimmed;
+  lastAppliedSafAt = now;
+  const display = friendly || formatStoragePathForDisplay(trimmed);
+  void useSettingsStore.getState().setDownloadDirectory(trimmed, display);
+}
+
+function syncPersistedSafFromNative(): void {
+  if (typeof window === "undefined") return;
+  const safBridge = window.SafBridge || window.AndroidSaf;
+  if (!safBridge?.getPersistedDirectoryUri) return;
+  try {
+    const rawJson = safBridge.getPersistedDirectoryUri();
+    const parsed = JSON.parse(rawJson);
+    if (parsed && parsed.uri && parsed.isValid) {
+      const current = useSettingsStore.getState().settings.download_directory;
+      if (current !== parsed.uri) {
+        applySelectedDirectory(parsed.uri, parsed.displayPath || null);
+      }
+    }
+  } catch {
+    // Ignore bridge parse errors on foreground resume
+  }
+}
+
+export function ensurePersistentSafListeners(): void {
+  if (typeof window === "undefined" || attachedAddEventListener === window.addEventListener) return;
+  attachedAddEventListener = window.addEventListener;
+
+  const onSafEvent = (event: Event) => {
+    const ce = event as CustomEvent<{ path?: string; displayPath?: string; uri?: string; cancelled?: boolean }>;
+    if (ce.detail && !ce.detail.cancelled) {
+      const raw = ce.detail.uri || ce.detail.path || "";
+      if (raw) {
+        applySelectedDirectory(raw, ce.detail.displayPath || ce.detail.path || null);
+      }
+    }
+  };
+
+  window.addEventListener("localflux-directory-selected", onSafEvent);
+  window.addEventListener("safDirectorySelected", onSafEvent);
+  window.addEventListener("focus", syncPersistedSafFromNative);
+
+  const prevDirectCallback = window.onDirectorySelected;
+  window.onDirectorySelected = (displayPath: string, treeUri: string) => {
+    if (treeUri || displayPath) {
+      applySelectedDirectory(treeUri || displayPath, displayPath || null);
+    }
+    prevDirectCallback?.(displayPath, treeUri);
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        syncPersistedSafFromNative();
+      }
+    });
+  }
+}

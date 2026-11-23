@@ -201,49 +201,63 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     setError(null);
 
     try {
-      const requests: DownloadRequest[] = [];
-      for (const item of validBatchItems) {
-        const provider = item.provider!;
-        let resolvedTitle: string | undefined;
-        let resolvedAuthor: string | undefined;
-        let resolvedThumbnail: string | undefined;
+      const BATCH_RESOLVE_CONCURRENCY = 4;
+      const perItemResults: DownloadRequest[][] = new Array(validBatchItems.length);
+      let cursor = 0;
 
-        try {
-          const info = await provider.resolve(item.url);
-          if (info.is_collection && info.tracks && info.tracks.length > 0) {
-            for (const tr of info.tracks) {
-              requests.push({
-                url: `https://open.spotify.com/track/${tr.id}`,
-                provider: "spotify",
-                title: tr.title,
-                author: tr.artist,
-                album: tr.album,
-                thumbnail: tr.thumbnail || info.thumbnail,
-                format: "mp3",
-                quality,
-                output_dir: settings.download_directory || undefined,
-              });
+      const worker = async () => {
+        while (cursor < validBatchItems.length) {
+          const idx = cursor++;
+          const item = validBatchItems[idx];
+          const provider = item.provider!;
+          const itemRequests: DownloadRequest[] = [];
+          let resolvedTitle: string | undefined;
+          let resolvedAuthor: string | undefined;
+          let resolvedThumbnail: string | undefined;
+
+          try {
+            const info = await provider.resolve(item.url);
+            if (info.is_collection && info.tracks && info.tracks.length > 0) {
+              for (const tr of info.tracks) {
+                itemRequests.push({
+                  url: `https://open.spotify.com/track/${tr.id}`,
+                  provider: "spotify",
+                  title: tr.title,
+                  author: tr.artist,
+                  album: tr.album,
+                  thumbnail: tr.thumbnail || info.thumbnail,
+                  format: "mp3",
+                  quality,
+                  output_dir: settings.download_directory || undefined,
+                });
+              }
+              perItemResults[idx] = itemRequests;
+              continue;
             }
-            continue;
+            resolvedTitle = info.title;
+            resolvedAuthor = info.author;
+            resolvedThumbnail = info.thumbnail;
+          } catch {
+            // Proceed with direct download even if lightweight preview metadata fails
           }
-          resolvedTitle = info.title;
-          resolvedAuthor = info.author;
-          resolvedThumbnail = info.thumbnail;
-        } catch {
-          // Proceed with direct download even if lightweight preview metadata fails
-        }
 
-        requests.push({
-          url: item.url,
-          provider: provider.id,
-          title: resolvedTitle,
-          author: resolvedAuthor,
-          thumbnail: resolvedThumbnail,
-          format: provider.id === "spotify" ? "mp3" : format,
-          quality,
-          output_dir: settings.download_directory || undefined,
-        });
-      }
+          itemRequests.push({
+            url: item.url,
+            provider: provider.id,
+            title: resolvedTitle,
+            author: resolvedAuthor,
+            thumbnail: resolvedThumbnail,
+            format: provider.id === "spotify" ? "mp3" : format,
+            quality,
+            output_dir: settings.download_directory || undefined,
+          });
+          perItemResults[idx] = itemRequests;
+        }
+      };
+
+      const workerCount = Math.min(BATCH_RESOLVE_CONCURRENCY, validBatchItems.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      const requests: DownloadRequest[] = perItemResults.flat();
 
       if (requests.length === 0) {
         throw new Error("No downloadable media items found in batch");

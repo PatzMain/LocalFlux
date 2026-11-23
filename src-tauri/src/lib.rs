@@ -8,12 +8,13 @@ pub mod storage;
 
 use commands::*;
 use lifecycle::LifecycleManager;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = env_logger::try_init();
 
-    // Set scratch directory for process manager and cleanup hooks
+    // Default fallback scratch directory before Tauri setup resolves app-private paths
     let temp_scratch = std::env::temp_dir().join("localflux_scratch");
     LifecycleManager::global().set_temp_dir(temp_scratch);
 
@@ -50,7 +51,22 @@ pub fn run() {
             check_strip_s3_auth,
             install_update,
         ])
-        .setup(|_app| {
+        .setup(|app| {
+            // Use writable app-private data & cache directories (essential on Android where /data/local/tmp is read-only)
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let _ = std::fs::create_dir_all(&data_dir);
+                storage::persistence::StateStore::init_global(&data_dir);
+                commands::storage::SettingsStore::init_global(&data_dir);
+            }
+            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                let scratch = cache_dir.join("localflux_scratch");
+                let _ = std::fs::create_dir_all(&scratch);
+                LifecycleManager::global().set_temp_dir(scratch);
+            }
+            let saved_limit = commands::storage::SettingsStore::global()
+                .get()
+                .max_concurrent_downloads;
+            process::DownloadQueue::global().update_limit(saved_limit);
             log::info!("LocalFlux application initialized.");
             Ok(())
         })

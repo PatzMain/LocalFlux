@@ -87,6 +87,7 @@ interface DownloadStore {
   retryFailed: () => Promise<number>;
   cancelDownload: (jobId: string) => Promise<void>;
   cancelAllDownloads: () => Promise<void>;
+  emergencyCleanup: () => Promise<void>;
   clearHistory: (jobId?: string) => Promise<void>;
 }
 
@@ -311,9 +312,44 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
 
     if (addedJobs.length > 0) {
       set((state) => {
+        const existingActiveById = new Map(state.activeJobs.map((j) => [j.id, j]));
+        const existingHistoryById = new Map(state.history.map((j) => [j.id, j]));
         const addedIds = new Set(addedJobs.map((j) => j.id));
-        const newActive = [...addedJobs.reverse(), ...state.activeJobs.filter((j) => !addedIds.has(j.id))];
-        const newHistory = capHistory([...addedJobs, ...state.history.filter((j) => !addedIds.has(j.id))]);
+        const orderedAdded = [...addedJobs].reverse();
+
+        const isTerminal = (status: DownloadJob["status"]) =>
+          status === "completed" || status === "failed" || status === "cancelled";
+
+        // Merge with any live progress or terminal updates that already arrived while enqueuing
+        const mergedAddedForActive: DownloadJob[] = [];
+        const mergedAddedForHistory: DownloadJob[] = [];
+
+        for (const job of orderedAdded) {
+          const live = existingActiveById.get(job.id) || existingHistoryById.get(job.id);
+          const merged: DownloadJob = live
+            ? {
+                ...job,
+                ...live,
+                title: live.title || job.title,
+                author: live.author ?? job.author,
+                thumbnail: live.thumbnail ?? job.thumbnail,
+              }
+            : job;
+
+          mergedAddedForHistory.push(merged);
+          if (!isTerminal(merged.status)) {
+            mergedAddedForActive.push(merged);
+          }
+        }
+
+        const newActive = [
+          ...mergedAddedForActive,
+          ...state.activeJobs.filter((j) => !addedIds.has(j.id)),
+        ];
+        const newHistory = capHistory([
+          ...mergedAddedForHistory,
+          ...state.history.filter((j) => !addedIds.has(j.id)),
+        ]);
         persistJobs(newActive, newHistory, true);
         return {
           activeJobs: newActive,
@@ -422,6 +458,23 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
       const newHistory = state.history.map((h) =>
         activeIds.has(h.id)
           ? { ...h, status: "cancelled" as const, error: "Cancelled by user" }
+          : h
+      );
+      persistJobs([], newHistory, true);
+      return {
+        activeJobs: [],
+        history: newHistory,
+      };
+    });
+  },
+
+  emergencyCleanup: async () => {
+    await safeInvoke("emergency_cleanup").catch(() => {});
+    set((state) => {
+      const activeIds = new Set(state.activeJobs.map((j) => j.id));
+      const newHistory = state.history.map((h) =>
+        activeIds.has(h.id)
+          ? { ...h, status: "cancelled" as const, error: "Terminated by emergency cleanup" }
           : h
       );
       persistJobs([], newHistory, true);
