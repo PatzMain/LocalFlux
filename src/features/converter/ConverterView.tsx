@@ -1,35 +1,76 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   Check,
   Clipboard,
   Clock,
   Download,
   FileAudio,
   FileVideo,
-  Folder,
-  FolderOpen,
   FolderCheck,
+  FolderOpen,
   Layers,
-  Trash2,
+  Link2,
   Loader2,
-  Sparkles,
+  RotateCw,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
-import { YouTubeIcon, SpotifyIcon, TwitterXIcon, TikTokIcon, TwitchIcon, DirectMediaIcon } from "../../components/ui/BrandIcons";
+import { MediaArtwork } from "../../components/ui/MediaArtwork";
+import {
+  YouTubeIcon,
+  SpotifyIcon,
+  TwitterXIcon,
+  TikTokIcon,
+  TwitchIcon,
+  DirectMediaIcon,
+} from "../../components/ui/BrandIcons";
 import { registry } from "../../providers/registry";
 import { formatDuration } from "../../utils/formatters";
-import { MediaFormatType, MediaInfo, MediaQuality, TrackItem, DownloadRequest } from "../../types";
+import {
+  MediaFormatType,
+  MediaInfo,
+  MediaQuality,
+  TrackItem,
+  DownloadRequest,
+} from "../../types";
 import { useDownloadStore } from "../../stores/downloadStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { SpotifyTracklist } from "./SpotifyTracklist";
-import { extractMediaUrlsFromText, readClipboardText } from "../../utils/clipboard";
+import {
+  extractMediaUrlsFromText,
+  readClipboardText,
+} from "../../utils/clipboard";
 
 export interface ConverterViewProps {
   onDownloadStarted: () => void;
 }
+
+const SUPPORTED_PLATFORMS = [
+  { id: "youtube", name: "YouTube", hint: "MP4 · MP3", color: "text-rose-500", Icon: YouTubeIcon },
+  { id: "spotify", name: "Spotify", hint: "MP3 · Art", color: "text-emerald-400", Icon: SpotifyIcon },
+  { id: "twitch", name: "Twitch", hint: "VOD · Clip", color: "text-purple-400", Icon: TwitchIcon },
+  { id: "tiktok", name: "TikTok", hint: "HD · Audio", color: "text-cyan-400", Icon: TikTokIcon },
+  { id: "twitter_x", name: "Twitter / X", hint: "MP4 · MP3", color: "text-slate-100", Icon: TwitterXIcon },
+  { id: "direct", name: "Direct Link", hint: "Media URL", color: "text-sky-400", Icon: DirectMediaIcon },
+] as const;
+
+const VIDEO_QUALITIES: Array<{ value: MediaQuality; label: string; spec: string }> = [
+  { value: "best", label: "Best", spec: "Source" },
+  { value: "high", label: "High", spec: "1080p" },
+  { value: "medium", label: "Medium", spec: "720p" },
+  { value: "low", label: "Low", spec: "480p" },
+];
+
+const AUDIO_QUALITIES: Array<{ value: MediaQuality; label: string; spec: string }> = [
+  { value: "best", label: "Best", spec: "320 kbps" },
+  { value: "high", label: "High", spec: "256 kbps" },
+  { value: "medium", label: "Medium", spec: "192 kbps" },
+  { value: "low", label: "Low", spec: "128 kbps" },
+];
 
 export const ConverterView: React.FC<ConverterViewProps> = ({
   onDownloadStarted,
@@ -49,6 +90,7 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
   const [batchMode, setBatchMode] = useState(false);
   const [batchText, setBatchText] = useState("");
   const [detectedProvider, setDetectedProvider] = useState<string | null>(null);
+  const [detectedProviderId, setDetectedProviderId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   const [mediaInfo, setMediaInfo] = useState<MediaInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,12 +123,31 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     [parsedBatchItems]
   );
 
+  const batchProviderSummary = useMemo(() => {
+    const counts = new Map<string, { name: string; id: string; count: number }>();
+    for (const item of validBatchItems) {
+      if (!item.provider) continue;
+      const existing = counts.get(item.provider.id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(item.provider.id, {
+          id: item.provider.id,
+          name: item.provider.name,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(counts.values());
+  }, [validBatchItems]);
+
   // Auto-detect provider as user types or pastes in single mode
   useEffect(() => {
     if (batchMode) return;
     const trimmed = url.trim();
     if (!trimmed) {
       setDetectedProvider(null);
+      setDetectedProviderId(null);
       setMediaInfo(null);
       setError(null);
       return;
@@ -105,12 +166,14 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     const provider = registry.findProviderForUrl(trimmed);
     if (provider) {
       setDetectedProvider(provider.name);
+      setDetectedProviderId(provider.id);
       if (provider.id === "spotify") {
         setFormat("mp3");
       }
       setError(null);
     } else {
       setDetectedProvider(null);
+      setDetectedProviderId(null);
       if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
         setError("Unsupported media URL or provider");
       }
@@ -358,10 +421,11 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
       const extractedUrls = extractMediaUrlsFromText(pasted);
       if (batchMode || extractedUrls.length > 1) {
         setBatchMode(true);
-        setBatchText((prev) => {
-          const merged = prev.trim() ? `${prev.trim()}\n${extractedUrls.join("\n")}` : extractedUrls.join("\n");
-          return merged;
-        });
+        setBatchText((prev) =>
+          prev.trim()
+            ? `${prev.trim()}\n${extractedUrls.join("\n")}`
+            : extractedUrls.join("\n")
+        );
         setMediaInfo(null);
       } else {
         setUrl(pasted);
@@ -379,135 +443,273 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
     }
   };
 
-  const renderProviderIcon = (provider: string | null) => {
-    if (!provider) return <Sparkles className="size-3.5 text-sky-400" />;
+  const renderProviderIcon = (provider: string | null, sizeClass = "size-4") => {
+    if (!provider) return <Link2 className={`${sizeClass} text-slate-500 shrink-0`} />;
     const lower = provider.toLowerCase();
-    if (lower.includes("youtube")) return <YouTubeIcon className="size-4 text-red-500 shrink-0" />;
-    if (lower.includes("spotify")) return <SpotifyIcon className="size-4 text-emerald-500 shrink-0" />;
-    if (lower.includes("twitter") || lower.includes("x")) return <TwitterXIcon className="size-3.5 text-slate-100 shrink-0" />;
-    if (lower.includes("tiktok")) return <TikTokIcon className="size-3.5 text-cyan-400 shrink-0" />;
-    if (lower.includes("twitch")) return <TwitchIcon className="size-3.5 text-purple-400 shrink-0" />;
-    return <DirectMediaIcon className="size-3.5 text-sky-400 shrink-0" />;
+    if (lower.includes("youtube")) return <YouTubeIcon className={`${sizeClass} text-rose-500 shrink-0`} />;
+    if (lower.includes("spotify")) return <SpotifyIcon className={`${sizeClass} text-emerald-400 shrink-0`} />;
+    if (lower.includes("twitter") || lower === "x") return <TwitterXIcon className={`${sizeClass} text-slate-100 shrink-0`} />;
+    if (lower.includes("tiktok")) return <TikTokIcon className={`${sizeClass} text-cyan-400 shrink-0`} />;
+    if (lower.includes("twitch")) return <TwitchIcon className={`${sizeClass} text-purple-400 shrink-0`} />;
+    return <DirectMediaIcon className={`${sizeClass} text-sky-400 shrink-0`} />;
   };
 
+  const isSpotify = detectedProviderId === "spotify" || mediaInfo?.provider === "spotify";
+  const effectiveFormat: MediaFormatType = isSpotify ? "mp3" : format;
+  const qualityOptions = effectiveFormat === "mp4" ? VIDEO_QUALITIES : AUDIO_QUALITIES;
+  const hasDir = Boolean(settings.download_directory);
+  const dirConnected = hasDir && storageStatus?.writable;
+  const dirNeedsPermission = hasDir && storageStatus && !storageStatus.writable;
+  const videoResolution = mediaInfo?.formats?.find((f) => f.ext === "mp4")?.resolution;
+
   return (
-    <div className="space-y-6 pb-28 md:pb-12 pt-2 animate-fadeIn">
-      {/* Hero Media URL Input Box */}
-      <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-4">
+    <div className="space-y-5 animate-fadeIn">
+      {/* Compact Destination Bar (always visible in both Single & Batch modes) */}
+      <div className="bg-surface border border-white/[0.08] rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div
+            className={`size-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+              dirConnected
+                ? "bg-emerald-500/12 border-emerald-500/25 text-emerald-400"
+                : dirNeedsPermission
+                ? "bg-rose-500/12 border-rose-500/25 text-rose-400"
+                : "bg-surface-inset border-white/[0.08] text-slate-400"
+            }`}
+          >
+            {hasDir ? <FolderCheck className="size-4" /> : <FolderOpen className="size-4" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Save Folder
+              </span>
+              {storageCheckLoading ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300">
+                  <Loader2 className="size-2.5 animate-spin" />
+                  Verifying
+                </span>
+              ) : dirConnected ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+                  <Check className="size-2.5" />
+                  Ready
+                </span>
+              ) : dirNeedsPermission ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-400">
+                  <AlertCircle className="size-2.5" />
+                  Grant Access
+                </span>
+              ) : null}
+            </div>
+            <p
+              className="font-mono text-xs text-slate-200 truncate"
+              title={settings.download_directory || "No folder selected"}
+            >
+              {displayPath || "No folder selected"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleBrowseDir}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition active:scale-[0.98] min-h-[40px] ${
+              hasDir
+                ? "bg-surface-elevated hover:bg-[#1c2433] text-slate-200 border border-white/10"
+                : "bg-sky-500 hover:bg-sky-400 text-slate-950"
+            }`}
+          >
+            <FolderOpen className="size-3.5 shrink-0" />
+            <span>{hasDir ? "Change" : "Select Folder"}</span>
+          </button>
+          {hasDir && (
+            <button
+              type="button"
+              onClick={() => clearDownloadDirectory()}
+              aria-label="Clear Destination Folder"
+              title="Clear Destination Folder"
+              className="inline-flex items-center justify-center size-10 rounded-xl bg-white/[0.03] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-white/[0.08] hover:border-rose-500/25 transition active:scale-[0.97]"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Media Link Input Card */}
+      <section className="bg-surface border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
+        {/* Card Header & Mode Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="media-url" className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <span>{batchMode ? "Multi-Link Batch Queue" : "Media Source Link"}</span>
-          </label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <label
+              htmlFor="media-url"
+              className="text-sm font-semibold tracking-tight text-white"
+            >
+              {batchMode ? "Batch Queue" : "Convert Media"}
+            </label>
             {!batchMode && detectedProvider && (
-              <Badge variant="cyan" className="gap-1.5 py-1 px-2.5 shadow-sm">
-                {renderProviderIcon(detectedProvider)}
-                <span className="font-semibold">{detectedProvider}</span>
+              <Badge variant="cyan" className="gap-1.5 py-0.5 px-2.5 text-[11px]">
+                {renderProviderIcon(detectedProvider, "size-3.5")}
+                <span>{detectedProvider}</span>
               </Badge>
             )}
+          </div>
+
+          {/* Segmented Single / Batch Toggle */}
+          <div
+            role="group"
+            aria-label="Input mode"
+            className="inline-flex items-center bg-surface-inset p-0.5 rounded-xl border border-white/[0.08]"
+          >
             <button
               type="button"
               onClick={() => {
-                setBatchMode((prev) => !prev);
+                setBatchMode(false);
                 setError(null);
               }}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-xl border transition active:scale-95 ${
+              className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold transition min-h-[34px] ${
+                !batchMode
+                  ? "bg-surface-elevated text-white shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBatchMode(true);
+                setError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold transition min-h-[34px] ${
                 batchMode
-                  ? "bg-sky-500/20 border-sky-400/50 text-sky-300"
-                  : "bg-white/[0.05] border-white/10 text-slate-400 hover:text-slate-200"
+                  ? "bg-surface-elevated text-white shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <Layers className="size-3.5" />
-              <span>{batchMode ? "Single Link" : "Batch Links"}</span>
+              <span>Batch</span>
             </button>
           </div>
         </div>
 
         {batchMode ? (
           <div className="space-y-4">
-            <div className="relative">
-              <textarea
-                id="media-url"
-                rows={4}
-                value={batchText}
-                onChange={(e) => setBatchText(e.target.value)}
-                placeholder={"Paste multiple links (one per line):\nhttps://open.spotify.com/track/...\nhttps://youtu.be/...\nhttps://www.tiktok.com/..."}
-                className="w-full bg-slate-950/80 text-slate-100 placeholder-slate-500 text-base sm:text-sm rounded-2xl p-4 border border-white/10 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 shadow-inner transition-all duration-150 font-mono"
-              />
-            </div>
+            <textarea
+              id="media-url"
+              rows={4}
+              value={batchText}
+              onChange={(e) => setBatchText(e.target.value)}
+              placeholder={
+                "Paste multiple links (one per line):\nhttps://open.spotify.com/track/...\nhttps://youtu.be/...\nhttps://www.tiktok.com/..."
+              }
+              className="w-full bg-surface-inset text-slate-100 placeholder-slate-500 text-base sm:text-sm rounded-xl p-3.5 border border-white/10 focus:outline-none focus:border-sky-400/80 focus:ring-2 focus:ring-sky-400/20 transition font-mono leading-relaxed resize-y"
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Badge variant="cyan" className="font-mono text-[11px]">
-                  {validBatchItems.length} valid link{validBatchItems.length === 1 ? "" : "s"}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="primary" className="font-mono text-[11px]">
+                  {validBatchItems.length} valid{" "}
+                  {validBatchItems.length === 1 ? "link" : "links"}
                 </Badge>
+                {batchProviderSummary.map((p) => (
+                  <Badge key={p.id} variant="neutral" className="gap-1 text-[11px]">
+                    {renderProviderIcon(p.id, "size-3")}
+                    <span className="font-mono">{p.count}</span>
+                  </Badge>
+                ))}
                 {parsedBatchItems.length > validBatchItems.length && (
-                  <span className="text-amber-400 text-[11px]">
-                    ({parsedBatchItems.length - validBatchItems.length} unsupported skipped)
+                  <span className="text-amber-400 text-xs">
+                    {parsedBatchItems.length - validBatchItems.length} unsupported skipped
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={handlePaste}
                   disabled={pasting}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition border border-white/10"
+                  className="min-h-[40px]"
                 >
-                  {pasting ? <Loader2 className="size-3.5 animate-spin" /> : <Clipboard className="size-3.5" />}
-                  <span>Paste Links</span>
-                </button>
+                  {pasting ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Clipboard className="size-3.5 text-sky-400" />
+                  )}
+                  <span>Paste</span>
+                </Button>
                 {batchText && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setBatchText("")}
-                    className="inline-flex min-h-[38px] items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] text-slate-400 hover:text-white border border-white/10"
+                    className="min-h-[40px]"
                   >
                     <X className="size-3.5" />
                     <span>Clear</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
 
-            {/* Format & Quality for Batch */}
+            {/* Batch Format & Quality Controls */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFormat("mp3")}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border font-bold text-xs min-h-[42px] transition ${
-                    format === "mp3"
-                      ? "bg-sky-500/20 border-sky-400 text-sky-300"
-                      : "bg-slate-950/60 border-white/[0.08] text-slate-400"
-                  }`}
-                >
-                  <FileAudio className="size-4" />
-                  <span>MP3 Audio</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormat("mp4")}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border font-bold text-xs min-h-[42px] transition ${
-                    format === "mp4"
-                      ? "bg-sky-500/20 border-sky-400 text-sky-300"
-                      : "bg-slate-950/60 border-white/[0.08] text-slate-400"
-                  }`}
-                >
-                  <FileVideo className="size-4" />
-                  <span>MP4 Video</span>
-                </button>
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Default Format
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormat("mp3")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border font-semibold text-xs min-h-[44px] transition active:scale-[0.98] ${
+                      format === "mp3"
+                        ? "bg-sky-500/15 border-sky-400/60 text-sky-300"
+                        : "bg-surface-inset border-white/[0.08] text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <FileAudio className="size-4" />
+                    <span>MP3 Audio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormat("mp4")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border font-semibold text-xs min-h-[44px] transition active:scale-[0.98] ${
+                      format === "mp4"
+                        ? "bg-sky-500/15 border-sky-400/60 text-sky-300"
+                        : "bg-surface-inset border-white/[0.08] text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <FileVideo className="size-4" />
+                    <span>MP4 Video</span>
+                  </button>
+                </div>
               </div>
-              <select
-                value={quality}
-                onChange={(e) => setQuality(e.target.value as MediaQuality)}
-                className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-sky-400 min-h-[42px]"
-              >
-                <option value="best">Best Quality (Source / 320kbps)</option>
-                <option value="high">High (1080p / 256kbps)</option>
-                <option value="medium">Medium (720p / 192kbps)</option>
-                <option value="low">Low (480p / 128kbps)</option>
-              </select>
+
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Quality Preset
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(format === "mp4" ? VIDEO_QUALITIES : AUDIO_QUALITIES).map((q) => (
+                    <button
+                      key={q.value}
+                      type="button"
+                      onClick={() => setQuality(q.value)}
+                      className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl border min-h-[44px] transition active:scale-[0.98] ${
+                        quality === q.value
+                          ? "bg-sky-500/15 border-sky-400/60 text-sky-300"
+                          : "bg-surface-inset border-white/[0.08] text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      <span className="text-[11px] font-semibold leading-tight">{q.label}</span>
+                      <span className="text-[10px] font-mono opacity-75 tabular-nums">{q.spec}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <Button
@@ -516,90 +718,165 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
               loading={downloading}
               disabled={validBatchItems.length === 0}
               onClick={handleBatchDownload}
-              className="w-full gap-2 text-sm font-bold min-h-[48px]"
+              className="w-full"
             >
-              <Download className="size-5" />
-              <span>DOWNLOAD ALL ({validBatchItems.length} LINK{validBatchItems.length === 1 ? "" : "S"})</span>
+              <Download className="size-4" />
+              <span>
+                Download All ({validBatchItems.length}{" "}
+                {validBatchItems.length === 1 ? "Link" : "Links"})
+              </span>
             </Button>
           </div>
         ) : (
-          <>
-            {/* Single Input Bar with Paste CTA */}
-            <div className="relative flex items-center">
-              <input
-                id="media-url"
-                ref={urlInput}
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleResolve()}
-                placeholder="Paste YouTube, Spotify, Twitch, Twitter/X, TikTok, or direct link..."
-                className="w-full bg-slate-950/80 text-slate-100 placeholder-slate-500 text-base sm:text-sm rounded-2xl pl-4 pr-24 py-3.5 border border-white/10 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 shadow-inner transition-all duration-150"
-              />
+          <div className="space-y-3">
+            {/* Single Link Input Row */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex items-center flex-1 min-w-0">
+                <div className="absolute left-3.5 flex items-center pointer-events-none">
+                  {renderProviderIcon(detectedProviderId || detectedProvider, "size-4")}
+                </div>
+                <input
+                  id="media-url"
+                  ref={urlInput}
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleResolve()}
+                  placeholder="Paste YouTube, Spotify, Twitch, TikTok, or X link..."
+                  className="w-full bg-surface-inset text-slate-100 placeholder-slate-500 text-base sm:text-sm rounded-xl pl-10 pr-24 py-3 border border-white/10 focus:outline-none focus:border-sky-400/80 focus:ring-2 focus:ring-sky-400/20 transition min-h-[48px]"
+                />
 
-              <div className="absolute right-2.5 flex items-center gap-1.5">
-                {url ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUrl("");
-                      setMediaInfo(null);
-                      setError(null);
-                    }}
-                    className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/[0.06] transition-colors"
-                    title="Clear input"
-                  >
-                    <X className="size-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handlePaste}
-                    disabled={pasting}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.12] transition active:scale-95 border border-white/10 disabled:opacity-50"
-                  >
-                    {pasting ? <Loader2 className="size-3.5 animate-spin" /> : <Clipboard className="size-3.5" />}
-                    <span>{pasting ? "Pasting…" : "Paste"}</span>
-                  </button>
-                )}
+                <div className="absolute right-1.5 flex items-center gap-1">
+                  {url ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUrl("");
+                        setMediaInfo(null);
+                        setError(null);
+                        urlInput.current?.focus();
+                      }}
+                      className="inline-flex items-center justify-center size-10 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition"
+                      aria-label="Clear input"
+                      title="Clear input"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handlePaste}
+                      disabled={pasting}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-surface-elevated text-slate-200 hover:text-white hover:bg-[#1e2738] transition active:scale-95 border border-white/10 disabled:opacity-50"
+                    >
+                      {pasting ? (
+                        <Loader2 className="size-3.5 animate-spin text-sky-400" />
+                      ) : (
+                        <Clipboard className="size-3.5 text-sky-400" />
+                      )}
+                      <span>{pasting ? "Pasting" : "Paste"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {url.trim() && !resolving && (
+                <Button
+                  variant={mediaInfo ? "secondary" : "primary"}
+                  size="lg"
+                  onClick={handleResolve}
+                  className="sm:w-auto w-full shrink-0"
+                >
+                  <span>{mediaInfo ? "Refresh" : "Load Media"}</span>
+                  <ArrowRight className="size-4" />
+                </Button>
+              )}
             </div>
 
-            {/* Resolve CTA */}
-            {url.trim() && !mediaInfo && !resolving && (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={handleResolve}
-                className="w-full gap-2 text-xs font-semibold"
-              >
-                <Sparkles className="size-4 text-sky-400" />
-                <span>Resolve Link</span>
-              </Button>
-            )}
-
-            {/* Resolving Spinner */}
-            {resolving && (
-              <div className="flex items-center justify-center gap-2.5 py-4 text-slate-400 text-sm">
-                <Loader2 className="size-4 animate-spin text-sky-400" />
-                <span>Resolving media stream &amp; metadata...</span>
+            {/* Idle Supported Platforms Strip (shown cleanly when empty) */}
+            {!url.trim() && !resolving && !mediaInfo && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
+                {SUPPORTED_PLATFORMS.map(({ id, name, hint, color, Icon }) => (
+                  <div
+                    key={id}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-surface-inset/70 border border-white/[0.06]"
+                  >
+                    <Icon className={`size-4 shrink-0 ${color}`} />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-200 truncate leading-tight">
+                        {name}
+                      </p>
+                      <p className="text-[10px] font-mono text-slate-500 truncate">
+                        {hint}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-          </>
-        )}
-
-        {/* Error Banner */}
-        {error && (
-          <div role="alert" className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl p-4 text-rose-300 text-sm animate-fadeIn">
-            <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-400" />
-            <p className="flex-1 leading-snug">{error}</p>
           </div>
         )}
-      </div>
 
-      {/* Media Details or Playlist Tracklist */}
-      {!batchMode && mediaInfo && (
-        mediaInfo.is_collection && mediaInfo.tracks && mediaInfo.tracks.length > 0 ? (
+        {/* Inline Non-Blocking Error Banner with Retry */}
+        {error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3.5 py-3 text-rose-200 text-xs sm:text-sm animate-fadeIn"
+          >
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-400" />
+              <p className="leading-snug break-words">{error}</p>
+            </div>
+            {!batchMode && url.trim() && detectedProvider && !resolving && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResolve}
+                className="border-rose-400/30 text-rose-200 hover:bg-rose-500/15 shrink-0"
+              >
+                <RotateCw className="size-3.5" />
+                <span>Retry</span>
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Structural Loading Skeleton (Zero Layout Shift) */}
+      {!batchMode && resolving && (
+        <div
+          aria-busy="true"
+          aria-label="Loading media metadata"
+          className="bg-surface border border-white/[0.08] rounded-2xl p-4 sm:p-6 space-y-5 animate-fadeIn"
+        >
+          <div className="flex items-start gap-4">
+            <div className="size-24 sm:size-28 rounded-2xl bg-surface-elevated animate-pulse shrink-0" />
+            <div className="flex-1 min-w-0 space-y-2.5 pt-1">
+              <div className="h-5 w-24 rounded-full bg-surface-elevated animate-pulse" />
+              <div className="h-5 w-3/4 rounded-lg bg-surface-elevated animate-pulse" />
+              <div className="h-4 w-1/2 rounded-lg bg-surface-elevated/80 animate-pulse" />
+              <div className="h-3.5 w-16 rounded-md bg-surface-elevated/60 animate-pulse" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+            <div className="h-12 rounded-xl bg-surface-elevated/70 animate-pulse" />
+            <div className="h-12 rounded-xl bg-surface-elevated/70 animate-pulse" />
+            <div className="h-12 rounded-xl bg-surface-elevated/70 animate-pulse" />
+            <div className="h-12 rounded-xl bg-surface-elevated/70 animate-pulse" />
+          </div>
+          <div className="h-12 w-full rounded-xl bg-surface-elevated animate-pulse" />
+        </div>
+      )}
+
+      {/* Resolved Media Card or Spotify Tracklist */}
+      {!batchMode &&
+        !resolving &&
+        mediaInfo &&
+        (mediaInfo.is_collection && mediaInfo.tracks && mediaInfo.tracks.length > 0 ? (
           <SpotifyTracklist
             mediaInfo={mediaInfo}
             onEnqueueSelected={handleEnqueueSpotify}
@@ -607,241 +884,166 @@ export const ConverterView: React.FC<ConverterViewProps> = ({
             isEnqueuing={downloading}
           />
         ) : (
-          <div className="bg-slate-900/70 border border-white/[0.08] rounded-3xl p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-6 animate-fadeIn">
-            {/* Media Header Preview */}
-            <div className="flex gap-4 items-start">
-              {mediaInfo.thumbnail ? (
-                <img
+          <section className="bg-surface border border-white/[0.08] rounded-2xl p-4 sm:p-6 animate-fadeIn">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+              {/* Left Column: Media Cover Artwork & Metadata */}
+              <div className="lg:col-span-5 flex flex-row lg:flex-col gap-4 items-start">
+                <MediaArtwork
                   src={mediaInfo.thumbnail}
                   alt={mediaInfo.title}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover bg-slate-950 border border-white/10 shrink-0 shadow-md"
+                  provider={mediaInfo.provider || detectedProviderId}
+                  format={effectiveFormat}
+                  eager={true}
+                  className="size-24 sm:size-28 lg:w-full lg:h-auto lg:aspect-square lg:max-w-[260px] rounded-2xl shadow-md"
+                  iconClassName="size-10 lg:size-14"
                 />
-              ) : (
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0 text-slate-600">
-                  <FileVideo className="size-10" />
-                </div>
-              )}
 
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {detectedProvider === "Spotify" && (
-                    <Badge variant="cyan" className="font-mono text-[10px] tracking-wider uppercase">
-                      Spotify Track
+                <div className="flex-1 min-w-0 space-y-2 w-full">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant="cyan" className="gap-1.5 text-[10px] uppercase tracking-wider font-mono">
+                      {renderProviderIcon(mediaInfo.provider || detectedProvider, "size-3")}
+                      <span>{isSpotify ? "Spotify Track" : detectedProvider || mediaInfo.provider}</span>
                     </Badge>
-                  )}
-                  {detectedProvider !== "Spotify" && mediaInfo.formats?.find(f => f.ext === "mp4")?.resolution && (
-                    <Badge variant="cyan" className="font-mono text-[10px] tracking-wider">
-                      {mediaInfo.formats.find(f => f.ext === "mp4")?.resolution}
-                    </Badge>
-                  )}
-                </div>
-                <h3 className="font-bold text-slate-100 text-base sm:text-lg line-clamp-2 leading-snug">
-                  {mediaInfo.title}
-                </h3>
-                {mediaInfo.author && (
-                  <p className="text-xs text-slate-400 truncate flex items-center gap-1">
-                    <span>{mediaInfo.author}</span>
-                  </p>
-                )}
-                {mediaInfo.duration !== undefined && mediaInfo.duration > 0 && (
-                  <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500">
-                    <Clock className="size-3" />
-                    <span>{formatDuration(mediaInfo.duration)}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Format Selector Pills */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Format
-                </label>
-                {detectedProvider === "Spotify" && (
-                  <Badge variant="cyan" className="font-mono text-[10px]">
-                    MP3 Audio Only
-                  </Badge>
-                )}
-              </div>
-
-              {detectedProvider === "Spotify" ? (
-                <div className="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-3.5 flex items-center gap-3">
-                  <FileAudio className="size-5 text-sky-400" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-200">MP3 Audio + Cover Art</p>
-                    <p className="text-xs text-slate-400 truncate">Up to 320kbps with UTF-8 ID3v2.3 tags &amp; embedded cover artwork</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFormat("mp3")}
-                    className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
-                      format === "mp3"
-                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
-                        : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
-                    }`}
-                  >
-                    <FileAudio className="size-4" />
-                    <span>MP3 Audio</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormat("mp4")}
-                    className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border font-bold text-sm transition-all duration-150 select-none min-h-[44px] active:scale-[0.98] ${
-                      format === "mp4"
-                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-md shadow-sky-500/10"
-                        : "bg-slate-950/60 border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
-                    }`}
-                  >
-                    <FileVideo className="size-4" />
-                    <span>MP4 Video</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Quality Selector */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Conversion Quality
-              </label>
-              <div className="relative">
-                <select
-                  value={quality}
-                  onChange={(e) => setQuality(e.target.value as MediaQuality)}
-                  className="w-full bg-slate-950/80 border border-white/10 rounded-2xl px-4 py-3 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 shadow-inner min-h-[44px] cursor-pointer"
-                >
-                  {format === "mp4" && detectedProvider !== "Spotify" ? (
-                    <>
-                      <option value="best">Best (Original Native Resolution / Source Quality)</option>
-                      <option value="high">High (Up to 1080p / High Bitrate)</option>
-                      <option value="medium">Medium (Up to 720p / Balanced)</option>
-                      <option value="low">Low (Up to 480p / Compact)</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value="best">Best (Highest Quality / 320kbps Audio)</option>
-                      <option value="high">High (256kbps Audio)</option>
-                      <option value="medium">Medium (192kbps Audio)</option>
-                      <option value="low">Low (128kbps Audio)</option>
-                    </>
-                  )}
-                </select>
-              </div>
-            </div>
-
-            {/* Storage Destination Card */}
-            <div className="space-y-2 pt-2 border-t border-white/[0.08]">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Folder className="size-3.5 text-sky-400" />
-                  <span>Destination Folder</span>
-                </label>
-                <div className="flex items-center gap-1.5 font-sans">
-                  {storageCheckLoading ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                      <Loader2 className="size-3 animate-spin" />
-                      <span>Verifying</span>
-                    </span>
-                  ) : settings.download_directory && storageStatus?.writable ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                      <Check className="size-3" />
-                      <span>Connected</span>
-                    </span>
-                  ) : settings.download_directory && storageStatus && !storageStatus.writable ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full">
-                      <AlertCircle className="size-3" />
-                      <span>Permission Needed</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-full">
-                      <span>Not Selected</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/[0.08] space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
-                      Boolean(settings.download_directory)
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
-                        : "bg-white/[0.04] border-white/10 text-slate-500"
-                    }`}
-                  >
-                    {Boolean(settings.download_directory) ? (
-                      <FolderCheck className="size-4" />
-                    ) : (
-                      <FolderOpen className="size-4" />
+                    {!isSpotify && videoResolution && (
+                      <Badge variant="neutral" className="font-mono text-[10px]">
+                        {videoResolution}
+                      </Badge>
+                    )}
+                    {mediaInfo.duration !== undefined && mediaInfo.duration > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 tabular-nums px-1.5">
+                        <Clock className="size-3 text-slate-500" />
+                        {formatDuration(mediaInfo.duration)}
+                      </span>
                     )}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className="font-mono text-xs text-slate-200 block truncate"
-                      title={settings.download_directory || "No folder selected"}
-                    >
-                      {displayPath || "No folder selected"}
-                    </span>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  {Boolean(settings.download_directory) ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleBrowseDir}
-                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-200 rounded-xl font-semibold text-xs transition min-h-[40px] active:scale-[0.98]"
-                      >
-                        <FolderOpen className="size-3.5 text-sky-400" />
-                        <span>Change Folder</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => clearDownloadDirectory()}
-                        aria-label="Clear Destination Folder"
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl font-semibold text-xs transition min-h-[40px] active:scale-[0.98]"
-                        title="Clear Destination Folder"
-                      >
-                        <Trash2 className="size-3.5 text-rose-400" />
-                        <span>Clear</span>
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleBrowseDir}
-                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 text-white bg-sky-600 hover:bg-sky-500 border border-sky-400/30 rounded-xl font-semibold text-xs transition min-h-[42px] shadow-sm active:scale-[0.98]"
-                    >
-                      <FolderOpen className="size-4" />
-                      <span>Select Folder</span>
-                    </button>
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-white line-clamp-2 leading-snug">
+                    {mediaInfo.title}
+                  </h2>
+
+                  {mediaInfo.author && (
+                    <p className="text-xs sm:text-sm text-slate-400 truncate">
+                      {mediaInfo.author}
+                    </p>
                   )}
                 </div>
               </div>
-            </div>
 
-            {/* Primary Download Action Button */}
-            <Button
-              variant="primary"
-              size="lg"
-              loading={downloading}
-              onClick={handleDownload}
-              className="w-full gap-2.5 text-sm font-bold tracking-wide shadow-sky-500/25 min-h-[48px]"
-            >
-              <Download className="size-5" />
-              <span>START CONVERSION &amp; DOWNLOAD</span>
-            </Button>
-          </div>
-        )
-      )}
+              {/* Right Column: Format, Quality & Action */}
+              <div className="lg:col-span-7 space-y-5 lg:border-l lg:border-white/[0.08] lg:pl-6">
+                {/* Format Selector */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Output Format
+                    </span>
+                    {isSpotify && (
+                      <Badge variant="success" className="font-mono text-[10px]">
+                        ID3v2.3 + Cover Art
+                      </Badge>
+                    )}
+                  </div>
+
+                  {isSpotify ? (
+                    <div className="bg-surface-inset border border-white/[0.08] rounded-xl p-3.5 flex items-center gap-3">
+                      <div className="size-10 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                        <FileAudio className="size-5 text-emerald-400" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-white">
+                          MP3 Audio with Embedded Artwork
+                        </p>
+                        <p className="text-xs text-slate-400 truncate">
+                          UTF-8 tags &amp; front cover image embedded automatically
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFormat("mp4")}
+                        className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border font-semibold text-sm transition min-h-[46px] active:scale-[0.98] ${
+                          format === "mp4"
+                            ? "bg-sky-500/15 border-sky-400/60 text-sky-300"
+                            : "bg-surface-inset border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-surface-elevated/60"
+                        }`}
+                      >
+                        <FileVideo className="size-4" />
+                        <span>MP4 Video</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setFormat("mp3")}
+                        className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border font-semibold text-sm transition min-h-[46px] active:scale-[0.98] ${
+                          format === "mp3"
+                            ? "bg-sky-500/15 border-sky-400/60 text-sky-300"
+                            : "bg-surface-inset border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-surface-elevated/60"
+                        }`}
+                      >
+                        <FileAudio className="size-4" />
+                        <span>MP3 Audio</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Quality Preset Grid */}
+                <div className="space-y-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                    Quality
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {qualityOptions.map((option) => {
+                      const active = quality === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setQuality(option.value)}
+                          className={`flex flex-col items-start sm:items-center justify-center px-3 py-2.5 rounded-xl border min-h-[52px] transition active:scale-[0.98] ${
+                            active
+                              ? "bg-sky-500/15 border-sky-400/60 text-sky-200"
+                              : "bg-surface-inset border-white/[0.08] text-slate-300 hover:bg-surface-elevated/60 hover:border-white/15"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold leading-tight">
+                            {option.label}
+                          </span>
+                          <span
+                            className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                              active ? "text-sky-300" : "text-slate-500"
+                            }`}
+                          >
+                            {option.spec}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Primary Download CTA */}
+                <div className="pt-1">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    loading={downloading}
+                    onClick={handleDownload}
+                    className="w-full"
+                  >
+                    <Download className="size-4" />
+                    <span>
+                      Download {effectiveFormat.toUpperCase()} ·{" "}
+                      {qualityOptions.find((q) => q.value === quality)?.spec}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </section>
+        ))}
     </div>
   );
 };

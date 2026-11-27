@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
+import { MediaArtwork } from "../../components/ui/MediaArtwork";
 import { SpotifyIcon } from "../../components/ui/BrandIcons";
 import { MediaInfo, TrackItem } from "../../types";
 import { formatDuration } from "../../utils/formatters";
@@ -48,6 +49,10 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
   }, [searchQuery, mediaInfo]);
 
   useEffect(() => {
+    setSelectedIds(new Set(initialTracks.map((t) => t.id)));
+  }, [initialTracks]);
+
+  useEffect(() => {
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -57,14 +62,13 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
     };
   }, []);
 
-  // Filter tracks by title or artist
   const filteredTracks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return initialTracks;
     return initialTracks.filter(
       (t) =>
         t.title.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q)
+        (t.artist || "").toLowerCase().includes(q)
     );
   }, [initialTracks, searchQuery]);
 
@@ -124,92 +128,100 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
   }, [selectedTracksList]);
 
   return (
-    <div className="w-full space-y-4">
-      {/* 1. Collection Banner Card */}
-      <div className="rounded-xl border border-white/10 bg-gray-900/60 p-4 sm:p-5 backdrop-blur-md transition-all">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          {mediaInfo.thumbnail ? (
-            <img
-              src={mediaInfo.thumbnail}
-              alt={mediaInfo.title}
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg object-cover border border-white/10 shadow-lg shrink-0"
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg bg-gray-800 border border-white/10 flex items-center justify-center text-cyan-400 shrink-0">
-              <SpotifyIcon className="w-10 h-10" />
-            </div>
-          )}
+    <div className="w-full space-y-4 animate-fadeIn">
+      {/* 1. Collection Header Card */}
+      <div className="rounded-2xl border border-white/[0.08] bg-surface p-4 sm:p-5 space-y-4">
+        <div className="flex items-start gap-4">
+          <MediaArtwork
+            src={mediaInfo.thumbnail}
+            alt={mediaInfo.title}
+            provider="spotify"
+            format="mp3"
+            eager={true}
+            className="size-20 sm:size-24 rounded-2xl shadow-md"
+            iconClassName="size-9"
+          />
 
           <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="cyan" className="uppercase font-mono text-[10px] tracking-wider">
-                Spotify {mediaInfo.collection_type || "Collection"}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="success" className="gap-1.5 uppercase font-mono text-[10px] tracking-wider">
+                <SpotifyIcon className="size-3" />
+                <span>{mediaInfo.collection_type || "Collection"}</span>
               </Badge>
-              <Badge variant="neutral" className="font-mono text-[10px] text-gray-400">
-                MP3 Audio Only
+              <Badge variant="neutral" className="font-mono text-[10px]">
+                MP3 + Cover Art
               </Badge>
             </div>
-            <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight truncate">
+            <h2 className="text-base sm:text-xl font-bold text-white tracking-tight line-clamp-2 leading-snug">
               {mediaInfo.title}
             </h2>
-            <p className="text-xs sm:text-sm text-gray-400 truncate">
-              by <span className="text-gray-200">{mediaInfo.author || "Spotify"}</span> •{" "}
-              {initialTracks.length} tracks
+            <p className="text-xs sm:text-sm text-slate-400 truncate tabular-nums">
+              {mediaInfo.author && (
+                <>
+                  <span className="text-slate-200 font-medium">{mediaInfo.author}</span>
+                  {" · "}
+                </>
+              )}
+              {initialTracks.length} {initialTracks.length === 1 ? "track" : "tracks"}
             </p>
           </div>
         </div>
 
-        {/* Filter & Selection Control Bar */}
-        <div className="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          {/* Live Search Filter */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+        {/* Search & Select All Bar */}
+        <div className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter tracks by title or artist..."
-              className="w-full pl-9 pr-8 py-2 rounded-lg bg-gray-950/70 border border-white/10 text-xs sm:text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
+              className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-surface-inset border border-white/10 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70 focus:ring-2 focus:ring-sky-400/20 transition min-h-[44px]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                aria-label="Clear filter"
+                className="absolute right-1 top-1/2 -translate-y-1/2 size-9 flex items-center justify-center text-slate-400 hover:text-white rounded-lg"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="size-4" />
               </button>
             )}
           </div>
 
-          {/* Select All Toggle Button */}
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={toggleSelectAll}
-              className="text-xs h-9 px-3 flex items-center gap-1.5"
-            >
-              {allSelected ? (
-                <CheckSquare className="w-4 h-4 text-cyan-400" />
-              ) : (
-                <Square className="w-4 h-4 text-gray-400" />
-              )}
-              <span>{allSelected ? "Deselect All" : "Select All"}</span>
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={toggleSelectAll}
+            className="shrink-0"
+          >
+            {allSelected ? (
+              <CheckSquare className="size-4 text-sky-400" />
+            ) : (
+              <Square className="size-4 text-slate-400" />
+            )}
+            <span>{allSelected ? "Deselect All" : "Select All"}</span>
+          </Button>
         </div>
       </div>
 
-      {/* 2. Tracklist Items Container */}
-      <div className="rounded-xl border border-white/10 bg-gray-950/80 divide-y divide-white/5 max-h-[500px] overflow-y-auto overscroll-contain shadow-inner">
+      {/* 2. Track Rows */}
+      <div className="rounded-2xl border border-white/[0.08] bg-surface divide-y divide-white/[0.05] overflow-hidden">
         {filteredTracks.length === 0 ? (
-          <div className="py-12 text-center text-gray-400">
-            <ListFilter className="w-8 h-8 mx-auto mb-2 text-gray-600" />
-            <p className="text-sm">No tracks matched &quot;{searchQuery}&quot;</p>
+          <div className="py-12 px-4 text-center text-slate-400 space-y-2">
+            <ListFilter className="size-7 mx-auto text-slate-500" />
+            <p className="text-sm font-medium text-slate-300">
+              No tracks matched &ldquo;{searchQuery}&rdquo;
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSearchQuery("")}
+            >
+              Clear filter
+            </Button>
           </div>
         ) : (
           pageSlice(filteredTracks, page).map((track) => {
@@ -222,72 +234,90 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
             return (
               <div
                 key={track.id}
-                className={`group flex items-center gap-3 px-3 sm:px-4 py-2.5 hover:bg-white/[0.04] transition-colors ${
-                  isSelected ? "bg-cyan-950/10" : ""
+                className={`group flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-4 py-2 transition-colors ${
+                  isSelected ? "bg-sky-500/[0.05]" : "hover:bg-white/[0.025]"
                 }`}
               >
-                {/* Checkbox Selector */}
+                {/* Checkbox Button (44px touch area) */}
                 <button
                   type="button"
                   onClick={() => toggleTrack(track.id)}
-                  className="p-1 text-gray-400 hover:text-cyan-400 transition-colors shrink-0"
-                  aria-label={isSelected ? "Deselect track" : "Select track"}
+                  className="size-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-sky-400 hover:bg-white/[0.04] transition shrink-0"
+                  aria-label={isSelected ? `Deselect ${track.title}` : `Select ${track.title}`}
                 >
                   {isSelected ? (
-                    <CheckSquare className="w-4 h-4 text-cyan-400" />
+                    <CheckSquare className="size-4 text-sky-400" />
                   ) : (
-                    <Square className="w-4 h-4 text-gray-500" />
+                    <Square className="size-4 text-slate-500" />
                   )}
                 </button>
 
                 {/* Track Position */}
-                <span className="w-6 text-right font-mono text-xs text-gray-500 shrink-0">
+                <span className="hidden sm:inline-block w-6 text-right font-mono text-xs text-slate-500 tabular-nums shrink-0">
                   {track.position < 10 ? `0${track.position}` : track.position}
                 </span>
 
-                {/* Track Details */}
-                <div
-                  className="flex-1 min-w-0 cursor-pointer"
+                {/* Mini Track Cover Artwork */}
+                <MediaArtwork
+                  src={track.thumbnail || mediaInfo.thumbnail}
+                  alt={track.title}
+                  provider="spotify"
+                  format="mp3"
+                  eager={false}
+                  className="size-10 rounded-lg"
+                  iconClassName="size-4"
+                />
+
+                {/* Track Info */}
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 text-left py-1"
                   onClick={() => toggleTrack(track.id)}
                 >
-                  <p className="text-xs sm:text-sm font-medium text-white truncate group-hover:text-cyan-300 transition-colors">
+                  <p className="text-sm font-medium text-white truncate group-hover:text-sky-300 transition-colors">
                     {track.title}
                   </p>
-                  <p className="text-[11px] text-gray-400 truncate">
-                    {track.artist}
+                  <p className="text-xs text-slate-400 truncate">
+                    {track.artist || mediaInfo.author || "Unknown Artist"}
                   </p>
-                </div>
+                </button>
 
-                {/* Audio Preview (if available from Spotify 30s preview) */}
+                {/* 30s Audio Preview */}
                 {track.preview_url && (
                   <button
                     type="button"
                     onClick={() => handlePreviewToggle(track)}
-                    className="p-1.5 rounded-md text-gray-400 hover:text-cyan-400 hover:bg-white/5 transition-colors shrink-0"
+                    className={`size-10 flex items-center justify-center rounded-xl border transition shrink-0 ${
+                      isPlaying
+                        ? "bg-sky-500/15 border-sky-400/40 text-sky-300"
+                        : "bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]"
+                    }`}
+                    aria-label={isPlaying ? "Pause preview" : "Play 30s preview"}
                     title={isPlaying ? "Pause 30s Preview" : "Play 30s Preview"}
                   >
                     {isPlaying ? (
-                      <Pause className="w-3.5 h-3.5 text-cyan-400" />
+                      <Pause className="size-4" />
                     ) : (
-                      <Play className="w-3.5 h-3.5" />
+                      <Play className="size-4" />
                     )}
                   </button>
                 )}
 
                 {/* Duration */}
-                <span className="font-mono text-[11px] text-gray-500 hidden sm:inline-block shrink-0">
+                <span className="font-mono text-xs text-slate-500 hidden sm:inline-block tabular-nums shrink-0">
                   {durationFormatted}
                 </span>
 
-                {/* SpotMate Pattern: 1-Click Single Track Download */}
+                {/* 1-Click Single Track MP3 Download */}
                 <button
                   type="button"
                   onClick={() => onDownloadSingle(track)}
                   disabled={isEnqueuing}
-                  className="p-1.5 sm:px-2.5 sm:py-1 rounded-md bg-white/5 hover:bg-cyan-500/20 text-gray-300 hover:text-cyan-300 border border-white/5 hover:border-cyan-500/30 text-xs flex items-center gap-1 transition-all active:scale-95 shrink-0"
-                  title={`Download "${track.title}" directly as MP3`}
+                  className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-surface-elevated hover:bg-sky-500/20 text-slate-200 hover:text-sky-300 border border-white/[0.08] hover:border-sky-400/35 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 shrink-0 disabled:opacity-45"
+                  aria-label={`Download ${track.title} as MP3`}
+                  title={`Download "${track.title}" as MP3`}
                 >
-                  <Download className="w-3.5 h-3.5 text-cyan-400" />
+                  <Download className="size-3.5 text-sky-400" />
                   <span className="hidden md:inline font-mono text-[11px]">MP3</span>
                 </button>
               </div>
@@ -298,18 +328,18 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
 
       <Pagination count={filteredTracks.length} page={page} onChange={setPage} />
 
-      {/* 3. Sticky Bottom Enqueue Action Bar */}
-      <div className="sticky bottom-0 p-3 sm:p-4 rounded-xl border border-cyan-500/30 bg-gray-950/90 backdrop-blur-md shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+      {/* 3. Docked Action Bar (positioned cleanly above mobile bottom navigation) */}
+      <div className="sticky bottom-[76px] md:bottom-4 z-20 p-3.5 sm:p-4 rounded-2xl border border-white/12 bg-surface-elevated/95 backdrop-blur-md shadow-2xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex items-center justify-between sm:justify-start gap-3">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-gray-400">Selected:</span>
-            <Badge variant="cyan" className="font-mono text-xs px-2 py-0.5">
+            <span className="text-xs text-slate-400 font-medium">Selected</span>
+            <Badge variant="primary" className="font-mono text-xs px-2.5 py-0.5">
               {selectedTracksList.length} / {initialTracks.length}
             </Badge>
           </div>
           {totalDurationSec > 0 && (
-            <span className="font-mono text-xs text-gray-500 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
+            <span className="font-mono text-xs text-slate-400 flex items-center gap-1 tabular-nums">
+              <Clock className="size-3.5 text-slate-500" />
               {formatDuration(totalDurationSec)}
             </span>
           )}
@@ -320,14 +350,15 @@ export const SpotifyTracklist: React.FC<SpotifyTracklistProps> = ({
           variant="primary"
           size="md"
           disabled={selectedTracksList.length === 0 || isEnqueuing}
+          loading={isEnqueuing}
           onClick={() => onEnqueueSelected(selectedTracksList)}
-          className="w-full sm:w-auto min-w-[200px] flex items-center justify-center gap-2 font-bold shadow-lg shadow-cyan-500/20"
+          className="w-full sm:w-auto sm:min-w-[220px]"
         >
-          <Download className="w-4 h-4" />
+          <Download className="size-4" />
           <span>
             {isEnqueuing
               ? "Enqueuing..."
-              : `Enqueue ${selectedTracksList.length} Selected (MP3)`}
+              : `Download ${selectedTracksList.length} Selected (MP3)`}
           </span>
         </Button>
       </div>

@@ -180,22 +180,45 @@ class DevBackendService {
     if (trimmed.includes('spotify.com')) {
       const parsed = parseSpotifyUrl(trimmed);
       if (parsed) {
+        const canonicalUrl = `https://open.spotify.com/${parsed.type}/${parsed.id}`;
         try {
           const embedUrl = `https://open.spotify.com/embed/${parsed.type}/${parsed.id}`;
           const res = await fetch(embedUrl, {
             headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             },
           });
           if (res.ok) {
             const html = await res.text();
             const entity = parseSpotifyEmbedHtml(html);
             if (entity) {
-              return entityToMediaInfo(entity, trimmed, parsed);
+              return entityToMediaInfo(entity, canonicalUrl, parsed);
             }
           }
         } catch (err) {
           console.warn('[Dev Backend] Spotify embed scraping failed:', err);
+        }
+
+        try {
+          const oembedRes = await fetch(
+            `https://open.spotify.com/oembed?url=${encodeURIComponent(canonicalUrl)}`
+          );
+          if (oembedRes.ok) {
+            const data: any = await oembedRes.json();
+            if (data?.title) {
+              return {
+                url: canonicalUrl,
+                title: data.title,
+                thumbnail: data.thumbnail_url || undefined,
+                provider: 'spotify',
+                formats: [{ format_id: 'best-mp3', ext: 'mp3' }],
+                description: `Track • ${data.title}`,
+                is_collection: false,
+              };
+            }
+          }
+        } catch (err) {
+          console.warn('[Dev Backend] Spotify oEmbed fallback failed:', err);
         }
       }
 

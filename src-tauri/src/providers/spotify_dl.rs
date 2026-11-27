@@ -246,12 +246,23 @@ where
     Ok(())
 }
 
-/// Downloads cover artwork image from URL to a scratch path with bounded size guard.
-pub async fn download_cover_image(
-    image_url: &str,
-    scratch_path: &Path,
-) -> Result<(), AppError> {
-    let client = shared_http_client()?;
+fn alternate_spotify_cdn_url(image_url: &str) -> Option<String> {
+    let trimmed = image_url.trim();
+    if let Some(idx) = trimmed.find(".spotifycdn.com/image/") {
+        let rest = &trimmed[idx + ".spotifycdn.com/image/".len()..];
+        if !rest.is_empty() {
+            return Some(format!("https://i.scdn.co/image/{rest}"));
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("https://i.scdn.co/image/") {
+        if !rest.is_empty() {
+            return Some(format!("https://image-cdn-ak.spotifycdn.com/image/{rest}"));
+        }
+    }
+    None
+}
+
+async fn fetch_cover_bytes(client: &reqwest::Client, image_url: &str) -> Result<Vec<u8>, AppError> {
     let resp = client
         .get(image_url)
         .header(
@@ -288,6 +299,27 @@ pub async fn download_cover_image(
         ));
     }
 
+    Ok(bytes.to_vec())
+}
+
+/// Downloads cover artwork image from URL to a scratch path with bounded size guard
+/// and automatic alternate Spotify CDN failover.
+pub async fn download_cover_image(
+    image_url: &str,
+    scratch_path: &Path,
+) -> Result<(), AppError> {
+    let client = shared_http_client()?;
+    let bytes = match fetch_cover_bytes(client, image_url).await {
+        Ok(b) => b,
+        Err(primary_err) => {
+            if let Some(alt_url) = alternate_spotify_cdn_url(image_url) {
+                fetch_cover_bytes(client, &alt_url).await.map_err(|_| primary_err)?
+            } else {
+                return Err(primary_err);
+            }
+        }
+    };
+
     tokio::fs::write(scratch_path, &bytes).await.map_err(|e| {
         AppError::new(
             AppErrorCode::ConversionFailed,
@@ -317,25 +349,46 @@ pub async fn tag_spotify_mp3(
         })
         .unwrap_or(false);
 
-    let run_tag = |with_cover: bool| {
+    #[derive(Copy, Clone)]
+    enum CoverMode {
+        NormalizedJpeg,
+        StreamCopy,
+        None,
+    }
+
+    let run_tag = |mode: CoverMode| {
         let mut cmd = Command::new(ffmpeg_bin);
         cmd.arg("-y").arg("-i").arg(input_file);
 
-        if with_cover {
-            if let Some(cover) = cover_image_path {
-                cmd.arg("-i").arg(cover);
-                cmd.arg("-map").arg("0:a:0").arg("-map").arg("1:v:0");
-                cmd.arg("-c:a").arg("copy");
-                cmd.arg("-c:v").arg("mjpeg");
-                cmd.arg("-vf").arg("scale='min(600,iw)':'min(600,ih)':force_original_aspect_ratio=decrease");
-                cmd.arg("-pix_fmt").arg("yuvj420p");
-                cmd.arg("-q:v").arg("3");
-                cmd.arg("-disposition:v:0").arg("attached_pic");
-                cmd.arg("-metadata:s:v").arg("title=Album cover");
-                cmd.arg("-metadata:s:v").arg("comment=Cover (front)");
+        match mode {
+            CoverMode::NormalizedJpeg => {
+                if let Some(cover) = cover_image_path {
+                    cmd.arg("-i").arg(cover);
+                    cmd.arg("-map").arg("0:a:0").arg("-map").arg("1:v:0");
+                    cmd.arg("-c:a").arg("copy");
+                    cmd.arg("-c:v").arg("mjpeg");
+                    cmd.arg("-vf").arg("scale='min(600,iw)':'min(600,ih)':force_original_aspect_ratio=decrease");
+                    cmd.arg("-pix_fmt").arg("yuvj420p");
+                    cmd.arg("-q:v").arg("3");
+                    cmd.arg("-disposition:v:0").arg("attached_pic");
+                    cmd.arg("-metadata:s:v").arg("title=Album cover");
+                    cmd.arg("-metadata:s:v").arg("comment=Cover (front)");
+                }
             }
-        } else {
-            cmd.arg("-c:a").arg("copy");
+            CoverMode::StreamCopy => {
+                if let Some(cover) = cover_image_path {
+                    cmd.arg("-i").arg(cover);
+                    cmd.arg("-map").arg("0:a:0").arg("-map").arg("1:v:0");
+                    cmd.arg("-c:a").arg("copy");
+                    cmd.arg("-c:v").arg("copy");
+                    cmd.arg("-disposition:v:0").arg("attached_pic");
+                    cmd.arg("-metadata:s:v").arg("title=Album cover");
+                    cmd.arg("-metadata:s:v").arg("comment=Cover (front)");
+                }
+            }
+            CoverMode::None => {
+                cmd.arg("-c:a").arg("copy");
+            }
         }
 
         cmd.arg("-id3v2_version").arg("3");
@@ -364,20 +417,32 @@ pub async fn tag_spotify_mp3(
 
     let mut tagged_ok = false;
     if has_cover {
-        if let Ok(output) = run_tag(true).output().await {
+        if let Ok(output) = run_tag(CoverMode::NormalizedJpeg).output().await {
             if output.status.success() {
                 tagged_ok = true;
             } else {
                 log::warn!(
-                    "FFmpeg cover artwork embed failed, retrying text-only ID3v2.3 tags: {}",
+                    "FFmpeg normalized JPEG cover embed failed, retrying lossless stream copy: {}",
                     String::from_utf8_lossy(&output.stderr)
                 );
+            }
+        }
+        if !tagged_ok {
+            if let Ok(output) = run_tag(CoverMode::StreamCopy).output().await {
+                if output.status.success() {
+                    tagged_ok = true;
+                } else {
+                    log::warn!(
+                        "FFmpeg stream-copy cover embed failed, retrying text-only ID3v2.3 tags: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                }
             }
         }
     }
 
     if !tagged_ok {
-        let output = run_tag(false).output().await.map_err(|e| {
+        let output = run_tag(CoverMode::None).output().await.map_err(|e| {
             AppError::new(
                 AppErrorCode::ConversionFailed,
                 format!("Failed to execute FFmpeg for tagging: {e}"),

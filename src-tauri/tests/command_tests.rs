@@ -64,6 +64,33 @@ fn test_spotify_support() {
     assert!(args.contains(&"--audio-format".to_string()));
     assert!(args.contains(&"mp3".to_string()));
     assert!(args.contains(&"--embed-thumbnail".to_string()));
+
+    let embed_html = r#"<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">{
+        "props":{"pageProps":{"state":{"data":{"entity":{
+            "name":"Never Gonna Give You Up",
+            "artists":[{"name":"Rick Astley"}],
+            "duration":214000,
+            "visualIdentity":{"image":[
+                {"url":"https://image-cdn-ak.spotifycdn.com/image/small","maxWidth":64},
+                {"url":"https://image-cdn-ak.spotifycdn.com/image/large640","maxWidth":640},
+                {"url":"https://image-cdn-ak.spotifycdn.com/image/mid300","maxWidth":300}
+            ]}
+        }}}}}
+    }</script></body></html>"#;
+    let parsed_embed = localflux_lib::providers::spotify::parse_spotify_embed_html(
+        embed_html,
+        track_url,
+        &SpotifyType::Track,
+        &[],
+    )
+    .expect("Should parse embed HTML with 640px artwork");
+    assert_eq!(parsed_embed.title, "Never Gonna Give You Up");
+    assert_eq!(parsed_embed.author.as_deref(), Some("Rick Astley"));
+    assert_eq!(
+        parsed_embed.thumbnail.as_deref(),
+        Some("https://image-cdn-ak.spotifycdn.com/image/large640")
+    );
+    assert_eq!(parsed_embed.duration, Some(214));
 }
 
 #[test]

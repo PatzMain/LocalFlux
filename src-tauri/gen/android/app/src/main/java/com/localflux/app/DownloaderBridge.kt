@@ -206,6 +206,97 @@ class DownloaderBridge(
             } catch (_: Throwable) {}
         }
 
+        internal fun buildFfmpegLibraryPath(
+            nativeLibDir: String?,
+            noBackupFilesDir: File?,
+            existingLdLibraryPath: String?
+        ): String {
+            val parts = LinkedHashSet<String>()
+            if (noBackupFilesDir != null) {
+                val baseDir = File(noBackupFilesDir, "youtubedl-android/packages")
+                parts.add(File(baseDir, "ffmpeg/usr/lib").absolutePath)
+                parts.add(File(baseDir, "python/usr/lib").absolutePath)
+            }
+            if (!nativeLibDir.isNullOrBlank()) {
+                parts.add(nativeLibDir.trim())
+            }
+            if (!existingLdLibraryPath.isNullOrBlank()) {
+                existingLdLibraryPath.split(':').forEach { segment ->
+                    val trimmed = segment.trim()
+                    if (trimmed.isNotEmpty()) parts.add(trimmed)
+                }
+            }
+            return parts.joinToString(":")
+        }
+
+        internal fun alternateSpotifyCdnUrl(imageUrl: String): String? {
+            val trimmed = imageUrl.trim()
+            val cdnMatch = Regex("""^https?://image-cdn-[a-z0-9-]+\.spotifycdn\.com/image/([a-f0-9]+.*)$""", RegexOption.IGNORE_CASE)
+                .find(trimmed)
+            if (cdnMatch != null) {
+                return "https://i.scdn.co/image/${cdnMatch.groupValues[1]}"
+            }
+            val scdnMatch = Regex("""^https?://i\.scdn\.co/image/([a-f0-9]+.*)$""", RegexOption.IGNORE_CASE)
+                .find(trimmed)
+            if (scdnMatch != null) {
+                return "https://image-cdn-ak.spotifycdn.com/image/${scdnMatch.groupValues[1]}"
+            }
+            return null
+        }
+
+        internal fun buildCopyCoverArtFfmpegArgs(
+            inputMp3: String,
+            outputMp3: String,
+            title: String,
+            artist: String,
+            album: String?,
+            coverPath: String
+        ): List<String> {
+            val cmd = ArrayList<String>(20)
+            cmd.add("-y")
+            cmd.add("-i")
+            cmd.add(inputMp3)
+            cmd.add("-i")
+            cmd.add(coverPath)
+            cmd.add("-map")
+            cmd.add("0:a:0")
+            cmd.add("-map")
+            cmd.add("1:v:0")
+            cmd.add("-c:a")
+            cmd.add("copy")
+            cmd.add("-c:v")
+            cmd.add("copy")
+            cmd.add("-disposition:v:0")
+            cmd.add("attached_pic")
+            cmd.add("-metadata:s:v")
+            cmd.add("title=Album cover")
+            cmd.add("-metadata:s:v")
+            cmd.add("comment=Cover (front)")
+            cmd.add("-id3v2_version")
+            cmd.add("3")
+            cmd.add("-write_id3v1")
+            cmd.add("1")
+
+            val cleanTitle = title.trim()
+            val cleanArtist = if (artist.equals("spotify", ignoreCase = true)) "" else artist.trim()
+            val cleanAlbum = (album ?: "").trim()
+
+            if (cleanTitle.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("title=$cleanTitle")
+            }
+            if (cleanArtist.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("artist=$cleanArtist")
+            }
+            if (cleanAlbum.isNotEmpty()) {
+                cmd.add("-metadata")
+                cmd.add("album=$cleanAlbum")
+            }
+            cmd.add(outputMp3)
+            return cmd
+        }
+
         internal fun buildCoverArtFfmpegArgs(
             inputMp3: String,
             outputMp3: String,
@@ -1137,7 +1228,7 @@ class DownloaderBridge(
         val coverDeferred = async(Dispatchers.IO) {
             val effectiveThumb = resolvedThumb ?: fetchSpotifyOEmbed(spotifyUrl)?.second
             if (!effectiveThumb.isNullOrBlank()) {
-                downloadCoverImage(effectiveThumb, File(cacheDir, "cover_${jobId}.img"))
+                downloadCoverImage(effectiveThumb, File(cacheDir, "cover_${jobId}.jpg"))
             } else null
         }
 
@@ -1871,6 +1962,21 @@ class DownloaderBridge(
     }
 
     private fun downloadCoverImage(imageUrl: String, destFile: File): File? {
+        val candidates = ArrayList<String>(2)
+        val trimmed = imageUrl.trim()
+        if (trimmed.isNotEmpty()) {
+            candidates.add(trimmed)
+            alternateSpotifyCdnUrl(trimmed)?.let { candidates.add(it) }
+        }
+
+        for (candidateUrl in candidates) {
+            val downloaded = downloadCoverImageSingle(candidateUrl, destFile)
+            if (downloaded != null) return downloaded
+        }
+        return null
+    }
+
+    private fun downloadCoverImageSingle(imageUrl: String, destFile: File): File? {
         return try {
             var currentUrl = imageUrl.trim()
             var hops = 0
@@ -2068,7 +2174,22 @@ class DownloaderBridge(
                     return
                 }
                 taggedFile.delete()
-                android.util.Log.w(TAG, "FFmpeg cover art embed failed for $jobId; retrying text-only ID3v2.3 tags")
+                android.util.Log.w(TAG, "FFmpeg normalized cover art embed failed for $jobId; retrying lossless stream copy")
+
+                val copyCoverArgs = buildCopyCoverArtFfmpegArgs(
+                    inputMp3 = file.absolutePath,
+                    outputMp3 = taggedFile.absolutePath,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    coverPath = coverFile.absolutePath
+                )
+                if (runFFmpeg(jobId, copyCoverArgs) && taggedFile.exists() && taggedFile.length() > 0L) {
+                    moveOrCopy(taggedFile, file)
+                    return
+                }
+                taggedFile.delete()
+                android.util.Log.w(TAG, "FFmpeg stream-copy cover art embed failed for $jobId; retrying text-only ID3v2.3 tags")
             }
 
             // Fallback: text-only UTF-8 ID3v2.3 tagging so download always succeeds with title & artist
@@ -2274,7 +2395,11 @@ class DownloaderBridge(
             val pb = ProcessBuilder(cmd)
             val env = pb.environment()
             val existingLd = env["LD_LIBRARY_PATH"] ?: ""
-            env["LD_LIBRARY_PATH"] = if (existingLd.isNotEmpty()) "$nativeLibDir:$existingLd" else nativeLibDir
+            env["LD_LIBRARY_PATH"] = buildFfmpegLibraryPath(
+                nativeLibDir = nativeLibDir,
+                noBackupFilesDir = appContext.noBackupFilesDir,
+                existingLdLibraryPath = existingLd
+            )
             pb.redirectErrorStream(true)
 
             proc = pb.start()

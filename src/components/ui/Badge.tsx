@@ -19,12 +19,12 @@ export const Badge: React.FC<BadgeProps> = ({
   className = "",
 }) => {
   const variantStyles = {
-    primary: "bg-blue-500/15 text-blue-300 border-blue-500/30",
-    secondary: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-    cyan: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    success: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    warning: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    danger: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+    primary: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+    secondary: "bg-slate-500/15 text-slate-200 border-white/15",
+    cyan: "bg-sky-500/12 text-sky-300 border-sky-400/25",
+    success: "bg-emerald-500/12 text-emerald-300 border-emerald-500/25",
+    warning: "bg-amber-500/12 text-amber-300 border-amber-500/25",
+    danger: "bg-rose-500/12 text-rose-300 border-rose-500/25",
     neutral: "bg-white/[0.06] text-slate-300 border-white/10",
   };
 

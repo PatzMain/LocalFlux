@@ -103,26 +103,58 @@ export function parseSpotifyEmbedHtml(html: string): any {
   return null;
 }
 
+export function normalizeSpotifyImageUrl(url?: string | null): string | undefined {
+  if (!url || typeof url !== "string") return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("http://") && (trimmed.includes("scdn.co") || trimmed.includes("spotifycdn.com"))) {
+    return "https://" + trimmed.slice("http://".length);
+  }
+  return trimmed;
+}
+
 /**
- * Extracts the best quality image URL from Spotify visualIdentity or coverArt sources.
+ * Returns an alternate official Spotify image CDN host if the primary host fails in a WebView or downloader.
+ */
+export function getSpotifyFallbackImageUrl(url?: string | null): string | undefined {
+  const normalized = normalizeSpotifyImageUrl(url);
+  if (!normalized) return undefined;
+  const cdnMatch = normalized.match(/^https:\/\/image-cdn-[a-z0-9-]+\.spotifycdn\.com\/image\/([a-f0-9]+.*)$/i);
+  if (cdnMatch && cdnMatch[1]) {
+    return `https://i.scdn.co/image/${cdnMatch[1]}`;
+  }
+  const scdnMatch = normalized.match(/^https:\/\/i\.scdn\.co\/image\/([a-f0-9]+.*)$/i);
+  if (scdnMatch && scdnMatch[1]) {
+    return `https://image-cdn-ak.spotifycdn.com/image/${scdnMatch[1]}`;
+  }
+  return undefined;
+}
+
+/**
+ * Extracts the best quality image URL from Spotify visualIdentity, coverArt, or thumbnail fields.
  */
 function extractBestImage(entity: any): string | undefined {
-  if (entity.visualIdentity?.image && Array.isArray(entity.visualIdentity.image)) {
-    // Prefer highest resolution image
-    const sorted = [...entity.visualIdentity.image].sort(
-      (a: any, b: any) => (b.maxWidth || b.width || 0) - (a.maxWidth || a.width || 0)
-    );
-    if (sorted[0]?.url) return sorted[0].url;
+  if (!entity || typeof entity !== "object") return undefined;
+
+  const candidates = [
+    entity.visualIdentity?.image,
+    entity.coverArt?.sources,
+    entity.albumOfTrack?.coverArt?.sources,
+    entity.images,
+  ];
+
+  for (const list of candidates) {
+    if (Array.isArray(list) && list.length > 0) {
+      const sorted = [...list].sort(
+        (a: any, b: any) =>
+          (b?.maxWidth || b?.width || 0) - (a?.maxWidth || a?.width || 0)
+      );
+      const best = normalizeSpotifyImageUrl(sorted[0]?.url);
+      if (best) return best;
+    }
   }
 
-  if (entity.coverArt?.sources && Array.isArray(entity.coverArt.sources)) {
-    const sorted = [...entity.coverArt.sources].sort(
-      (a: any, b: any) => (b.width || 0) - (a.width || 0)
-    );
-    if (sorted[0]?.url) return sorted[0].url;
-  }
-
-  return undefined;
+  return normalizeSpotifyImageUrl(entity.thumbnail || entity.thumbnail_url);
 }
 
 /**
@@ -130,7 +162,16 @@ function extractBestImage(entity: any): string | undefined {
  */
 export function entityToMediaInfo(entity: any, originalUrl: string, parsedUrl: ParsedSpotifyUrl): MediaInfo {
   const title = entity.title || entity.name || `Spotify ${parsedUrl.type}`;
-  const rawAuthor = entity.subtitle || entity.artists?.[0]?.name;
+  const artistsJoined = Array.isArray(entity.artists)
+    ? entity.artists
+        .map((a: any) => (typeof a === "string" ? a : a?.name))
+        .filter((n: any) => typeof n === "string" && n.trim() && n.trim().toLowerCase() !== "spotify")
+        .join(", ")
+    : "";
+  const rawAuthor =
+    (typeof entity.subtitle === "string" && entity.subtitle.trim().toLowerCase() !== "spotify"
+      ? entity.subtitle.trim()
+      : "") || artistsJoined;
   const author = rawAuthor && rawAuthor.toLowerCase() !== "spotify" ? rawAuthor : undefined;
   const thumbnail = extractBestImage(entity);
   const isCollection = parsedUrl.type === "album" || parsedUrl.type === "playlist";
@@ -155,7 +196,7 @@ export function entityToMediaInfo(entity: any, originalUrl: string, parsedUrl: P
         artist: tArtist,
         album: albumName,
         duration_ms: t.duration || undefined,
-        thumbnail: thumbnail,
+        thumbnail: extractBestImage(t) || thumbnail,
         preview_url: t.audioPreview?.url || undefined,
         selected: true,
       };
@@ -201,7 +242,8 @@ export function entityToMediaInfo(entity: any, originalUrl: string, parsedUrl: P
 export function spotSaverToMediaInfo(data: any, originalUrl: string, parsedUrl: ParsedSpotifyUrl): MediaInfo {
   const isCollection = parsedUrl.type === "album" || parsedUrl.type === "playlist";
   const items = Array.isArray(data?.items) ? data.items : [];
-  const firstItem = items[0] || {};
+  const firstItem = items[0] || data || {};
+  const meta = data?.meta || {};
   const formats = [
     { format_id: "best-mp3", ext: "mp3" },
     { format_id: "high-mp3", ext: "mp3" },
@@ -209,22 +251,31 @@ export function spotSaverToMediaInfo(data: any, originalUrl: string, parsedUrl: 
   ];
 
   if (isCollection && items.length > 0) {
-    const title = firstItem.album || (parsedUrl.type === "album" ? "Spotify Album" : "Spotify Playlist");
-    const rawAuthor = firstItem.artist;
-    const author = rawAuthor && rawAuthor.toLowerCase() !== "spotify" ? rawAuthor : undefined;
-    const thumbnail = firstItem.thumbnail;
+    const title =
+      (typeof meta.title === "string" && meta.title.trim()) ||
+      (typeof firstItem.album === "string" && firstItem.album.trim()) ||
+      (parsedUrl.type === "album" ? "Spotify Album" : "Spotify Playlist");
+    const rawAuthor = meta.artist || meta.owner || firstItem.artist;
+    const author =
+      typeof rawAuthor === "string" && rawAuthor.trim() && rawAuthor.trim().toLowerCase() !== "spotify"
+        ? rawAuthor.trim()
+        : undefined;
+    const thumbnail = normalizeSpotifyImageUrl(meta.thumbnail || firstItem.thumbnail);
 
     const tracks: TrackItem[] = items.map((item: any, index: number) => {
       const itemRawArtist = item.artist || author;
-      const itemArtist = itemRawArtist && itemRawArtist.toLowerCase() !== "spotify" ? itemRawArtist : undefined;
+      const itemArtist =
+        typeof itemRawArtist === "string" && itemRawArtist.trim() && itemRawArtist.trim().toLowerCase() !== "spotify"
+          ? itemRawArtist.trim()
+          : undefined;
       return {
         id: item.id || `track-${index + 1}`,
         position: index + 1,
         title: item.title || `Track ${index + 1}`,
         artist: itemArtist,
-        album: item.album || (parsedUrl.type === "album" ? title : undefined),
+        album: (typeof item.album === "string" && item.album.trim()) || (parsedUrl.type === "album" ? title : undefined),
         duration_ms: item.duration ? item.duration * 1000 : undefined,
-        thumbnail: item.thumbnail || thumbnail,
+        thumbnail: normalizeSpotifyImageUrl(item.thumbnail) || thumbnail,
         preview_url: item.previewUrl || undefined,
         selected: true,
       };
@@ -251,7 +302,10 @@ export function spotSaverToMediaInfo(data: any, originalUrl: string, parsedUrl: 
 
   // Single track
   const rawSingleArtist = firstItem.artist;
-  const singleArtist = rawSingleArtist && rawSingleArtist.toLowerCase() !== "spotify" ? rawSingleArtist : undefined;
+  const singleArtist =
+    typeof rawSingleArtist === "string" && rawSingleArtist.trim() && rawSingleArtist.trim().toLowerCase() !== "spotify"
+      ? rawSingleArtist.trim()
+      : undefined;
   const trackTitle = firstItem.title || "Spotify Track";
 
   return {
@@ -259,7 +313,7 @@ export function spotSaverToMediaInfo(data: any, originalUrl: string, parsedUrl: 
     provider: "spotify",
     title: trackTitle,
     author: singleArtist,
-    thumbnail: firstItem.thumbnail,
+    thumbnail: normalizeSpotifyImageUrl(firstItem.thumbnail || meta.thumbnail),
     duration: firstItem.duration || undefined,
     formats,
     description: singleArtist ? `Track • ${singleArtist} - ${trackTitle}` : `Track • ${trackTitle}`,

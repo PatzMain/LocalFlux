@@ -13,23 +13,23 @@ export const Navigation: React.FC<NavigationProps> = ({
   activeDownloadsCount,
 }) => {
   const tabs = [
-    { id: "converter", label: "Convert", icon: Zap },
+    { id: "converter", label: "Convert", icon: Zap, badge: null as number | null },
     {
       id: "downloads",
       label: "Queue",
       icon: ArrowDownToLine,
       badge: activeDownloadsCount > 0 ? activeDownloadsCount : null,
     },
-    { id: "history", label: "History", icon: History },
-    { id: "settings", label: "Settings", icon: Settings },
+    { id: "history", label: "History", icon: History, badge: null as number | null },
+    { id: "settings", label: "Settings", icon: Settings, badge: null as number | null },
   ];
 
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/90 backdrop-blur-2xl border-t border-white/[0.08] px-3 py-2 safe-bottom shadow-2xl"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-canvas/95 backdrop-blur-lg border-t border-white/[0.08] px-2 pt-1.5 pb-2 safe-bottom"
     >
-      <div className="flex justify-around items-center max-w-md mx-auto">
+      <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -38,28 +38,32 @@ export const Navigation: React.FC<NavigationProps> = ({
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               type="button"
-              className={`relative flex flex-col items-center justify-center min-w-[56px] min-h-[46px] px-2 py-1 rounded-2xl transition-all duration-150 select-none active:scale-95 ${
+              aria-current={isActive ? "page" : undefined}
+              className={`relative flex flex-col items-center justify-center min-h-[50px] py-1.5 px-1 rounded-xl transition-all duration-150 select-none active:scale-[0.96] ${
                 isActive
-                  ? "text-sky-400 font-semibold"
+                  ? "bg-sky-500/12 text-sky-400"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <div className="relative flex items-center justify-center">
                 <Icon
-                  className={`size-5 transition-transform duration-200 ${
-                    isActive ? "scale-110 text-sky-400" : "text-slate-400"
+                  className={`size-5 transition-transform duration-150 ${
+                    isActive ? "text-sky-400" : "text-slate-400"
                   }`}
                 />
                 {tab.badge !== null && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-sky-500 text-slate-950 text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full min-w-[17px] text-center shadow-md tabular-nums">
+                  <span className="absolute -top-1.5 -right-3 bg-sky-500 text-slate-950 text-[10px] font-mono font-bold px-1.5 rounded-full min-w-[17px] leading-[17px] text-center tabular-nums">
                     {tab.badge}
                   </span>
                 )}
               </div>
-              <span className="text-[11px] mt-1 tracking-tight">{tab.label}</span>
-              {isActive && (
-                <span className="absolute -bottom-1 w-6 h-0.5 bg-sky-400 rounded-full shadow-[0_0_8px_rgba(56,189,248,0.8)]" />
-              )}
+              <span
+                className={`text-[11px] mt-1 tracking-tight ${
+                  isActive ? "font-semibold text-sky-300" : "font-medium"
+                }`}
+              >
+                {tab.label}
+              </span>
             </button>
           );
         })}

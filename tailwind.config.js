@@ -4,12 +4,19 @@ export default {
   theme: {
     extend: {
       colors: {
+        canvas: "#080a0f",
+        surface: {
+          DEFAULT: "#0f131b",
+          elevated: "#151b26",
+          inset: "#0a0d13",
+        },
         primary: {
-          50: "#eff6ff",
-          100: "#dbeafe",
-          500: "#3b82f6",
-          600: "#2563eb",
-          700: "#1d4ed8",
+          50: "#f0f9ff",
+          100: "#e0f2fe",
+          400: "#38bdf8",
+          500: "#0ea5e9",
+          600: "#0284c7",
+          700: "#0369a1",
         },
       },
     },

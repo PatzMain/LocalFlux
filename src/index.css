@@ -102,16 +102,23 @@
 
 :root {
   color-scheme: dark;
+  --lf-canvas: #080a0f;
+  --lf-surface: #0f131b;
+  --lf-surface-elevated: #151b26;
+  --lf-surface-inset: #0a0d13;
+  --lf-accent: #38bdf8;
 }
 
+html,
 body {
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
-    Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #030712;
+  -webkit-tap-highlight-color: transparent;
+  background-color: var(--lf-canvas);
   color: #f8fafc;
   overflow-x: hidden;
 }
@@ -119,7 +126,7 @@ body {
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -131,17 +138,30 @@ body {
   animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes indeterminateSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-indeterminate {
+  animation: indeterminateSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #030712;
+  background: #080a0f;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
+  background: #1e2636;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;

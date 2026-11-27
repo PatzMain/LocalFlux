@@ -373,17 +373,24 @@ async fn execute_download_pipeline(
         let author = request.author.as_deref().unwrap_or("");
         let album = request.album.as_deref();
         let raw_file = scratch_dir.join(format!("raw_{}.mp3", job_id));
-        let cover_file = scratch_dir.join("cover.img");
+        let cover_file = scratch_dir.join("cover.jpg");
 
-        // Fetch cover art concurrently while downloading audio
+        // Fetch cover art concurrently while downloading audio (with Spotify oEmbed fallback if thumbnail omitted)
         let thumb_url_owned = request
             .thumbnail
             .as_deref()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let spotify_url_owned = url.to_string();
         let cover_path_clone = cover_file.clone();
         let cover_handle = tokio::spawn(async move {
-            if let Some(thumb) = thumb_url_owned {
+            let effective_thumb = match thumb_url_owned {
+                Some(t) => Some(t),
+                None => crate::providers::spotify::fetch_spotify_oembed(&spotify_url_owned)
+                    .await
+                    .and_then(|(_, t)| t),
+            };
+            if let Some(thumb) = effective_thumb {
                 crate::providers::spotify_dl::download_cover_image(&thumb, &cover_path_clone)
                     .await
                     .is_ok()

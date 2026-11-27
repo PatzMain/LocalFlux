@@ -1,10 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   parseSpotifyUrl,
   parseSpotifyEmbedHtml,
   entityToMediaInfo,
   spotSaverToMediaInfo,
+  normalizeSpotifyImageUrl,
+  getSpotifyFallbackImageUrl,
 } from "../../providers/spotify/parser";
+import { SpotifyProvider } from "../../providers/spotify";
 
 describe("Spotify Parser & URL Identification", () => {
   it("correctly parses Spotify track, album, and playlist URLs", () => {
@@ -254,6 +257,95 @@ describe("Spotify Metadata Filtering & Unicode Preservation", () => {
       id: "123",
     });
     expect(spotSaverMedia.author).toBeUndefined();
+  });
+
+  it("extracts SpotSaver meta title/thumbnail for albums and normalizes/fails over Spotify CDN URLs", () => {
+    expect(
+      normalizeSpotifyImageUrl("http://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc")
+    ).toBe("https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc");
+
+    expect(
+      getSpotifyFallbackImageUrl("https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e025618")
+    ).toBe("https://i.scdn.co/image/ab67616d00001e025618");
+
+    expect(
+      getSpotifyFallbackImageUrl("https://i.scdn.co/image/ab67616d00001e025618")
+    ).toBe("https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e025618");
+
+    const albumWithMeta = {
+      type: "album",
+      meta: {
+        title: "Emotion (Deluxe)",
+        artist: "Carly Rae Jepsen",
+        thumbnail: "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e025618",
+      },
+      items: [
+        {
+          id: "trk1",
+          title: "Run Away With Me",
+          artist: "Carly Rae Jepsen",
+          album: "",
+          thumbnail: "",
+          duration: 251,
+        },
+      ],
+    };
+
+    const resolved = spotSaverToMediaInfo(
+      albumWithMeta,
+      "https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3",
+      { type: "album", id: "1DFixLWuPkv3KT3TnV35m3" }
+    );
+    expect(resolved.title).toBe("Emotion (Deluxe)");
+    expect(resolved.thumbnail).toBe("https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e025618");
+    expect(resolved.tracks?.[0]?.thumbnail).toBe("https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e025618");
+  });
+});
+
+describe("SpotifyProvider Artwork Enrichment & Placeholder Recovery", () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    if (typeof window !== "undefined") {
+      delete (window as any).__TAURI_INTERNALS__;
+    }
+  });
+
+  it("enriches missing cover art from Spotify oEmbed even when backend returns a placeholder without thumbnail", async () => {
+    const provider = new SpotifyProvider();
+    const trackId = "4cOdK2wGLETKBW3PvgPWqT";
+
+    (globalThis as any).window = globalThis;
+    (globalThis as any).__TAURI_INTERNALS__ = {
+      invoke: vi.fn(async () => ({
+        url: `https://open.spotify.com/track/${trackId}`,
+        provider: "spotify",
+        title: `Spotify Track (${trackId})`,
+        author: undefined,
+        thumbnail: undefined,
+        formats: [{ format_id: "best-mp3", ext: "mp3" }],
+        is_collection: false,
+      })),
+    };
+
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.includes("open.spotify.com/oembed")) {
+        return {
+          ok: true,
+          json: async () => ({
+            title: "Never Gonna Give You Up",
+            thumbnail_url: "https://i.scdn.co/image/ab67616d00001e02baf89eb11ec7c657805d2da0",
+          }),
+        } as Response;
+      }
+      throw new Error("CORS blocked");
+    }) as any;
+
+    const info = await provider.resolve(`https://open.spotify.com/track/${trackId}`);
+    expect(info.title).toBe("Never Gonna Give You Up");
+    expect(info.thumbnail).toBe("https://i.scdn.co/image/ab67616d00001e02baf89eb11ec7c657805d2da0");
   });
 });
 

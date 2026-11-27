@@ -17,6 +17,9 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     host: true,
+    watch: {
+      ignored: ["**/src-tauri/**"],
+    },
   },
   // To access env vars that start with VITE_
   envPrefix: ["VITE_", "TAURI_"],

@@ -5,8 +5,53 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class DownloaderBridgeTest {
+
+    @Test
+    fun buildFfmpegLibraryPath_includesBundledFfmpegAndPythonUsrLib() {
+        val noBackup = File("/data/user/0/com.localflux.app/no_backup")
+        val ldPath = DownloaderBridge.buildFfmpegLibraryPath(
+            nativeLibDir = "/data/app/localflux/lib/arm64",
+            noBackupFilesDir = noBackup,
+            existingLdLibraryPath = "/system/lib64:/data/app/localflux/lib/arm64"
+        )
+        val normalized = ldPath.replace('\\', '/')
+        assertTrue(normalized.contains("youtubedl-android/packages/ffmpeg/usr/lib"))
+        assertTrue(normalized.contains("youtubedl-android/packages/python/usr/lib"))
+        assertTrue(normalized.contains("/data/app/localflux/lib/arm64"))
+        assertTrue(normalized.contains("/system/lib64"))
+        // Ensure nativeLibDir was not duplicated even though it also appeared in existingLdLibraryPath
+        assertEquals(1, Regex("/data/app/localflux/lib/arm64").findAll(normalized).count())
+    }
+
+    @Test
+    fun buildCopyCoverArtFfmpegArgs_andAlternateSpotifyCdnUrl() {
+        val args = DownloaderBridge.buildCopyCoverArtFfmpegArgs(
+            inputMp3 = "/tmp/raw.mp3",
+            outputMp3 = "/tmp/out.mp3",
+            title = "Never Gonna Give You Up",
+            artist = "Rick Astley",
+            album = "Whenever You Need Somebody",
+            coverPath = "/tmp/cover.jpg"
+        )
+        assertTrue(args.contains("-c:v"))
+        assertTrue(args.contains("copy"))
+        assertTrue(args.contains("attached_pic"))
+        assertTrue(args.contains("title=Never Gonna Give You Up"))
+        assertTrue(args.contains("artist=Rick Astley"))
+
+        assertEquals(
+            "https://i.scdn.co/image/ab67616d0000b273abc123",
+            DownloaderBridge.alternateSpotifyCdnUrl("https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc123")
+        )
+        assertEquals(
+            "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc123",
+            DownloaderBridge.alternateSpotifyCdnUrl("https://i.scdn.co/image/ab67616d0000b273abc123")
+        )
+        assertNull(DownloaderBridge.alternateSpotifyCdnUrl("https://i.ytimg.com/vi/abc/hqdefault.jpg"))
+    }
 
     @Test
     fun buildCoverArtFfmpegArgs_includesApicFrontCoverAndResize() {
